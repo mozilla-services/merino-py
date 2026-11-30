@@ -191,7 +191,7 @@ def test_matches_returns_grouped_matches_from_redis(
 def test_matches_keep_a_just_finished_match_in_current(
     client: TestClient, store: WrexhamStore
 ) -> None:
-    """A match that finished in the last few minutes is still returned in current."""
+    """A finished match is still returned in current within 5 hours of kickoff."""
     finished = _match(1, MatchStatus.Final, KICKOFF).model_copy(
         update={"updated_at": KICKOFF + timedelta(hours=1, minutes=58)}
     )

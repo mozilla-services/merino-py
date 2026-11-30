@@ -29,14 +29,12 @@ CURRENT_STATUSES = frozenset(
 )
 UPCOMING_STATUSES = frozenset({MatchStatus.Scheduled, MatchStatus.Postponed})
 
-FINISHED_MATCH_GRACE_PERIOD = timedelta(
-    seconds=settings.widgets.providers.wrexham.finished_match_grace_period_sec
+# A finished match stays in `current` until this long after kickoff. Counting from kickoff,
+# rather than SportsDataIO's last update to the match, means later updates can't move a match
+# back into `current` after it's left.
+FINISHED_MATCH_WINDOW = timedelta(
+    seconds=settings.widgets.providers.wrexham.finished_match_window_sec
 )
-# SportsDataIO keeps updating matches for hours after they finish (3.8 hours or more after
-# kickoff in past data), so a recent update only means a match just finished if it kicked off
-# within this time. It's longer than the longest match (about 2h45 with extra time and
-# penalties), with room for a late kickoff.
-MAX_MATCH_LENGTH = timedelta(hours=3, minutes=30)
 
 circuit_breaker = WrexhamCircuitBreaker(name="wrexham")
 metrics.observe_circuit_breaker(circuit_breaker)
@@ -179,11 +177,12 @@ def _record_data_age(
 
 
 def just_finished(match: Match, now: datetime) -> bool:
-    """Return whether `match` finished within the grace period, so it stays in `current`."""
+    """Return whether `match` has finished but kicked off less than `FINISHED_MATCH_WINDOW`
+    ago, so it stays in `current`.
+    """
     return (
         match.status == MatchStatus.Final
-        and now - match.updated_at <= FINISHED_MATCH_GRACE_PERIOD
-        and timedelta(0) <= now - match.kickoff <= MAX_MATCH_LENGTH
+        and timedelta(0) <= now - match.kickoff <= FINISHED_MATCH_WINDOW
     )
 
 
@@ -191,8 +190,8 @@ def group_matches(matches: list[Match], limit: int, now: datetime) -> MatchesRes
     """Group matches by status.
 
     Previous matches are newest first; current and upcoming matches are earliest first.
-    `limit` caps previous and upcoming matches. A match that just finished stays in `current`
-    for a short grace period.
+    `limit` caps previous and upcoming matches. A finished match stays in `current` until
+    `FINISHED_MATCH_WINDOW` after kickoff.
     """
     by_kickoff = sorted(matches, key=lambda match: match.kickoff)
 
