@@ -12,6 +12,10 @@ from merino_hook_eye.configs import settings
 
 NAME = "ccr_follower"
 
+# Retries per scrape for connection errors and 429/502/503/504 responses; timeouts aren't
+# retried. One scrape can take up to `MAX_RETRIES + 1` times `request_timeout_sec`.
+MAX_RETRIES = 3
+
 
 def build_client() -> AsyncElasticsearch:
     """Create the client for the follower cluster from settings."""
@@ -21,6 +25,8 @@ def build_client() -> AsyncElasticsearch:
         # An empty key would still send an `Authorization` header.
         api_key=config.api_key or None,
         request_timeout=float(config.request_timeout_sec),
+        max_retries=MAX_RETRIES,
+        retry_on_timeout=False,
     )
 
 

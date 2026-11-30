@@ -28,6 +28,8 @@ async def test_build_client(
         node = next(iter(client.transport.node_pool.all()))
         assert node.base_url == "http://test-es-follower:9200"
         assert client._headers.get("authorization") == expected_header
+        assert client.transport.max_retries == follower.MAX_RETRIES
+        assert client.transport.retry_on_timeout is False
     finally:
         await client.close()
 

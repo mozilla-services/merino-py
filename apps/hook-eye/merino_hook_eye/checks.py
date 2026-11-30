@@ -60,7 +60,7 @@ async def run_check(
     def on_done(task: asyncio.Task[None]) -> None:
         on_stop()
         if not task.cancelled() and (error := task.exception()) is not None:
-            logger.error("The loop of check %s died", name, exc_info=error)
+            logger.error("A check's loop died", extra={"check": name}, exc_info=error)
 
     task.add_done_callback(on_done)
     try:

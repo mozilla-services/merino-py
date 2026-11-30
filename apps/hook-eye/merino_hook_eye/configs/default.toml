@@ -22,8 +22,10 @@ url = "http://localhost:9201"
 api_key = ""
 
 # MERINO_HOOK_EYE_CCR_FOLLOWER__REQUEST_TIMEOUT_SEC
-# Timeout in seconds for each `_ccr/stats` request. Keep it below `interval_sec` so one slow
-# request can't overlap the next tick.
+# Timeout in seconds for each attempt of a `_ccr/stats` request. The client retries connection
+# errors and 429/502/503/504 responses up to `MAX_RETRIES` times (see `ccr/follower.py`), but
+# not timeouts, so one scrape can take up to `MAX_RETRIES + 1` times this. Keep that worst case
+# under `interval_sec` (below) so it does not delay the next scrape.
 request_timeout_sec = 10.0
 
 # MERINO_HOOK_EYE_CCR_FOLLOWER__INTERVAL_SEC

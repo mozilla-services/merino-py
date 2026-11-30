@@ -9,5 +9,6 @@ level = "DEBUG"
 format = "pretty"
 
 [development.ccr_follower]
+request_timeout_sec = 3.0
 # Tick faster locally so changes on the follower show up quickly.
 interval_sec = 15
