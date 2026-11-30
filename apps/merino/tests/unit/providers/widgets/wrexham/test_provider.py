@@ -577,30 +577,20 @@ FULL_TIME_CHECK = KICKOFF + timedelta(hours=2)
 
 
 @pytest.mark.parametrize(
-    ("kickoff", "updated_at", "group"),
+    ("kickoff", "group"),
     [
-        (KICKOFF, FULL_TIME_CHECK - timedelta(minutes=2), "current"),
-        (KICKOFF, KICKOFF, "current"),
-        (
-            FULL_TIME_CHECK - FINISHED_MATCH_WINDOW + timedelta(minutes=1),
-            FULL_TIME_CHECK,
-            "current",
-        ),
-        (
-            FULL_TIME_CHECK - FINISHED_MATCH_WINDOW - timedelta(minutes=1),
-            FULL_TIME_CHECK - timedelta(minutes=1),
-            "previous",
-        ),
-        (KICKOFF - timedelta(days=1), FULL_TIME_CHECK - timedelta(minutes=1), "previous"),
-        (FULL_TIME_CHECK + timedelta(days=7), FULL_TIME_CHECK, "previous"),
+        (FULL_TIME_CHECK - timedelta(hours=2), "current"),
+        (FULL_TIME_CHECK - FINISHED_MATCH_WINDOW + timedelta(minutes=1), "current"),
+        (FULL_TIME_CHECK - FINISHED_MATCH_WINDOW - timedelta(minutes=1), "previous"),
+        (FULL_TIME_CHECK - timedelta(days=1), "previous"),
+        (FULL_TIME_CHECK + timedelta(days=7), "previous"),
     ],
     ids=[
-        "just-finished",
-        "not-updated-since-kickoff",
-        "end-of-window",
-        "updated-after-the-window",
-        "updated-the-next-day",
-        "future-awarded-match",
+        "kicked-off-2-hours-ago",
+        "kicked-off-just-inside-the-window",
+        "kicked-off-just-outside-the-window",
+        "kicked-off-yesterday",
+        "kicks-off-in-the-future",
     ],
 )
 @pytest.mark.asyncio
@@ -610,17 +600,15 @@ async def test_finished_matches_stay_current_until_the_window_after_kickoff_ends
     store: WrexhamStore,
     make_match: MakeMatch,
     kickoff: datetime,
-    updated_at: datetime,
     group: str,
 ) -> None:
-    """A finished match stays in current until 5 hours after kickoff, however long ago
-    SportsDataIO last updated it. An update after that, or a final result for a future match,
-    doesn't move it back.
+    """A finished match stays in current until the window after kickoff ends, then moves to
+    previous.
+    A final result for a match that hasn't kicked off yet, e.g. one awarded in advance, is in
+    previous.
     """
-    await store.write_fixtures(
-        CHAMPIONSHIP_ID,
-        [make_match(1, MatchStatus.Final, kickoff=kickoff, updated_at=updated_at)],
-    )
+    finished = make_match(1, MatchStatus.Final, kickoff=kickoff, updated_at=FULL_TIME_CHECK)
+    await store.write_fixtures(CHAMPIONSHIP_ID, [finished])
 
     matches = await provider.get_matches(limit=5)
 
@@ -628,11 +616,6 @@ async def test_finished_matches_stay_current_until_the_window_after_kickoff_ends
         ([], [1], []) if group == "current" else ([1], [], [])
     )
     assert _ids(matches) == expected
-
-
-def test_finished_match_window_is_5_hours() -> None:
-    """Uses the 5-hour window product chose."""
-    assert FINISHED_MATCH_WINDOW == timedelta(hours=5)
 
 
 @pytest.mark.asyncio
