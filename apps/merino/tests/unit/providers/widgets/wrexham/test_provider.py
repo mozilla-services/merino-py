@@ -20,6 +20,7 @@ from merino.providers.widgets.wrexham import metrics
 from merino.providers.widgets.wrexham.protocol import MatchesResponse, MatchStatus
 from merino.providers.widgets.wrexham.provider import (
     CURRENT_STATUSES,
+    FINISHED_MATCH_WINDOW,
     PREVIOUS_STATUSES,
     UPCOMING_STATUSES,
     WrexhamDataUnavailableError,
@@ -579,24 +580,32 @@ FULL_TIME_CHECK = KICKOFF + timedelta(hours=2)
     ("kickoff", "updated_at", "group"),
     [
         (KICKOFF, FULL_TIME_CHECK - timedelta(minutes=2), "current"),
-        (KICKOFF, FULL_TIME_CHECK - timedelta(minutes=5), "current"),
-        (KICKOFF, FULL_TIME_CHECK - timedelta(minutes=6), "previous"),
-        (KICKOFF - timedelta(hours=4), FULL_TIME_CHECK - timedelta(minutes=1), "previous"),
+        (KICKOFF, KICKOFF, "current"),
+        (
+            FULL_TIME_CHECK - FINISHED_MATCH_WINDOW + timedelta(minutes=1),
+            FULL_TIME_CHECK,
+            "current",
+        ),
+        (
+            FULL_TIME_CHECK - FINISHED_MATCH_WINDOW - timedelta(minutes=1),
+            FULL_TIME_CHECK - timedelta(minutes=1),
+            "previous",
+        ),
         (KICKOFF - timedelta(days=1), FULL_TIME_CHECK - timedelta(minutes=1), "previous"),
         (FULL_TIME_CHECK + timedelta(days=7), FULL_TIME_CHECK, "previous"),
     ],
     ids=[
         "just-finished",
-        "end-of-grace-period",
-        "after-grace-period",
-        "updated-hours-after-kickoff",
+        "not-updated-since-kickoff",
+        "end-of-window",
+        "updated-after-the-window",
         "updated-the-next-day",
         "future-awarded-match",
     ],
 )
 @pytest.mark.asyncio
 @freeze_time(FULL_TIME_CHECK)
-async def test_finished_matches_stay_current_during_the_grace_period(
+async def test_finished_matches_stay_current_until_the_window_after_kickoff_ends(
     provider: WrexhamProvider,
     store: WrexhamStore,
     make_match: MakeMatch,
@@ -604,8 +613,9 @@ async def test_finished_matches_stay_current_during_the_grace_period(
     updated_at: datetime,
     group: str,
 ) -> None:
-    """A match that just finished stays in current for 5 minutes. Later updates to a match
-    that finished long ago, or a final result for a future match, don't move it back.
+    """A finished match stays in current until 5 hours after kickoff, however long ago
+    SportsDataIO last updated it. An update after that, or a final result for a future match,
+    doesn't move it back.
     """
     await store.write_fixtures(
         CHAMPIONSHIP_ID,
@@ -618,6 +628,11 @@ async def test_finished_matches_stay_current_during_the_grace_period(
         ([], [1], []) if group == "current" else ([1], [], [])
     )
     assert _ids(matches) == expected
+
+
+def test_finished_match_window_is_5_hours() -> None:
+    """Uses the 5-hour window product chose."""
+    assert FINISHED_MATCH_WINDOW == timedelta(hours=5)
 
 
 @pytest.mark.asyncio

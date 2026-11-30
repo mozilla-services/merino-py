@@ -1427,9 +1427,11 @@ circuit_breaker_failure_threshold = 10
 # How long the endpoints wait before trying Redis again after the circuit breaker opens.
 circuit_breaker_recover_timeout_sec = 30
 
-# MERINO_WIDGETS__PROVIDERS__WREXHAM__FINISHED_MATCH_GRACE_PERIOD_SEC
-# How long a match stays in `current` after it finishes, before it moves to `previous`.
-finished_match_grace_period_sec = 300
+# MERINO_WIDGETS__PROVIDERS__WREXHAM__FINISHED_MATCH_WINDOW_SEC
+# How long after kickoff a finished match stays in `current`, before it moves to `previous`.
+# Long enough for a match with extra time, penalties or a long delay to show its final score
+# for a while after it ends.
+finished_match_window_sec = 18000 # 5 hours
 
 # MERINO_WIDGETS__PROVIDERS__WREXHAM__FALLBACK_LOGO_URL
 # Image used for teams without a logo in the logo manifest.
