@@ -22,7 +22,7 @@ The job is made of three `merino-jobs` commands. Each one depends what the previ
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `wikipedia-indexer copy-export --language <lang>`                        | Copies the newest complete CirrusSearch export for `<lang>` from Wikimedia to GCS. See [Where the exports come from](#where-the-exports-come-from).                                                                              |
 | `wikipedia-article-blocklist generate`                                   | Reads the English export from GCS and writes the title and Wikidata QID of every article in a blocked category to `{gcs_storage_bucket}/{destination_prefix}/latest.csv`. It needs the English export from step 1.              |
-| `wikipedia-indexer index --language <lang> --mode <mode>`                | Reads the export and the article blocklist from GCS, then builds and publishes the index, uploads the titles it blocked, or both. See [Run modes](#run-modes).                                                                   |
+| `wikipedia-indexer index --language <lang> --mode <mode>`                | Reads the export and the article blocklist from GCS (english export needed), then builds and publishes the index, uploads the titles it blocked, or both. See [Run modes](#run-modes).                                                                   |
 
 The article blocklist is only built from the English export. Articles are matched by QID rather than title, so the same blocklist applies to every language.
 
@@ -178,7 +178,7 @@ the indexer reads it. You can override any setting with an environment variable,
 | `es_url`, `es_api_key`                            | The Elasticsearch cluster to index into.                                                                        |
 | `gcs_path`, `gcp_project`                         | Where `copy-export` writes the exports and where the other commands read them from.                             |
 | `export_base_url`                                 | Where `copy-export` reads the exports from.                                                                     |
-| `supported_languages`                             | Languages `copy-export` and `blocklist-only` runs accept. See [Languages](#languages).                          |
+| `supported_languages`                             | Languages `copy-export` and `blocklist-only` runs accept. See [Languages and modes](#languages-and-modes).                          |
 | `<lang>_es_alias`                                 | The alias the index for `<lang>` is published under.                                                            |
 | `index_version`                                   | The index version, filled into `{version}` in the alias.                                                        |
 | `total_docs`                                      | Estimate of the documents in the export. Used for progress reporting and [scoring](#scoring).                   |
