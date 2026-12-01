@@ -1,10 +1,11 @@
 """Kayak backend for fetching travel listings from the Kayak affiliate API."""
 
 import logging
+import time
 from typing import Any
 
 import aiodogstatsd
-from httpx import AsyncClient, HTTPError, Response
+from httpx import AsyncClient, HTTPError, HTTPStatusError, Response
 
 from merino.providers.widgets.travel.kayak.backends.protocol import TravelListing, TravelVertical
 
@@ -47,12 +48,26 @@ class KayakBackend:
             language=self._parse_language(language), market=market.lower(), vertical=vertical
         )
         params = {"apiKey": self.api_key, "searchTerm": query}
+        tags: dict[str, str] = {"vertical": vertical}
+
+        start = time.perf_counter()
+        try:
+            response: Response = await self.http_client.get(url, params=params)
+            response.raise_for_status()
+        except HTTPError as ex:
+            self._record_request_duration(start, {**tags, "outcome": "failed"})
+            error_tags = {**tags, "error_type": type(ex).__name__}
+            if isinstance(ex, HTTPStatusError):
+                error_tags["status"] = str(ex.response.status_code)
+            logger.warning(
+                "Kayak autocomplete request failed",
+                extra={"vertical": vertical, "error": type(ex).__name__},
+            )
+            self.metrics_client.increment("kayak.request.autocomplete.failed", tags=error_tags)
+            return []
+        self._record_request_duration(start, {**tags, "outcome": "success"})
 
         try:
-            with self.metrics_client.timeit("kayak.request.autocomplete.get"):
-                response: Response = await self.http_client.get(url, params=params)
-
-            response.raise_for_status()
             results = response.json()["results"]
 
             # Filter out flight results that are missing IATA code
@@ -60,23 +75,24 @@ class KayakBackend:
                 results = [item for item in results if item.get("iataCode")]
 
             listings = [self._to_listing(item) for item in results[:MAX_RESULTS]]
-        except HTTPError as ex:
-            logger.warning(
-                "Kayak autocomplete request failed",
-                extra={"vertical": vertical, "error": ex.__class__.__name__},
-            )
-            self.metrics_client.increment("kayak.request.autocomplete.failed")
-            return []
         except (AttributeError, KeyError, TypeError, ValueError) as ex:
             logger.warning(
                 "Kayak autocomplete response has incorrect shape",
                 extra={"vertical": vertical, "error": type(ex).__name__},
             )
-            self.metrics_client.increment("kayak.response.invalid")
+            self.metrics_client.increment("kayak.response.autocomplete.invalid", tags=tags)
             return []
 
-        self.metrics_client.increment("kayak.request.autocomplete.success")
+        self.metrics_client.increment("kayak.request.autocomplete.success", tags=tags)
         return listings
+
+    def _record_request_duration(self, start: float, tags: dict[str, str]) -> None:
+        """Record the duration (in ms) of a Kayak autocomplete request since `start`."""
+        self.metrics_client.timing(
+            "kayak.request.autocomplete.get",
+            value=(time.perf_counter() - start) * 1000,
+            tags=tags,
+        )
 
     @staticmethod
     def _to_listing(item: dict[str, Any]) -> TravelListing:

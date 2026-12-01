@@ -6,10 +6,10 @@
 
 import logging
 from typing import Any, cast
-from unittest.mock import AsyncMock
+from unittest.mock import ANY, AsyncMock
 
 import pytest
-from httpx import AsyncClient, ConnectTimeout, Request, Response
+from httpx import AsyncClient, ConnectError, ConnectTimeout, ReadTimeout, Request, Response
 from pytest import LogCaptureFixture
 from pytest_mock import MockerFixture
 
@@ -125,8 +125,14 @@ async def test_get_listings_success(
     http_client.get.assert_called_once_with(
         FLIGHTS_URL, params={"apiKey": API_KEY, "searchTerm": "new york"}
     )
-    statsd_mock.timeit.assert_called_once_with("kayak.request.autocomplete.get")
-    statsd_mock.increment.assert_called_once_with("kayak.request.autocomplete.success")
+    statsd_mock.timing.assert_called_once_with(
+        "kayak.request.autocomplete.get",
+        value=ANY,
+        tags={"vertical": "flights", "outcome": "success"},
+    )
+    statsd_mock.increment.assert_called_once_with(
+        "kayak.request.autocomplete.success", tags={"vertical": "flights"}
+    )
 
 
 @pytest.mark.asyncio
@@ -156,7 +162,9 @@ async def test_get_listings_hotels_success(
     http_client.get.assert_called_once_with(
         HOTELS_URL, params={"apiKey": API_KEY, "searchTerm": "las vegas"}
     )
-    statsd_mock.increment.assert_called_once_with("kayak.request.autocomplete.success")
+    statsd_mock.increment.assert_called_once_with(
+        "kayak.request.autocomplete.success", tags={"vertical": "hotels"}
+    )
 
 
 @pytest.mark.asyncio
@@ -181,7 +189,9 @@ async def test_get_listings_cars_success(
     http_client.get.assert_called_once_with(
         CARS_URL, params={"apiKey": API_KEY, "searchTerm": "new york"}
     )
-    statsd_mock.increment.assert_called_once_with("kayak.request.autocomplete.success")
+    statsd_mock.increment.assert_called_once_with(
+        "kayak.request.autocomplete.success", tags={"vertical": "cars"}
+    )
 
 
 @pytest.mark.asyncio
@@ -225,7 +235,9 @@ async def test_get_listings_empty_results(
     listings = await kayak.get_listings("zzzz", "en-US", "US", vertical)
 
     assert listings == []
-    statsd_mock.increment.assert_called_once_with("kayak.request.autocomplete.success")
+    statsd_mock.increment.assert_called_once_with(
+        "kayak.request.autocomplete.success", tags={"vertical": vertical}
+    )
 
 
 @pytest.mark.parametrize(
@@ -259,9 +271,26 @@ async def test_get_listings_http_error(
     records = filter_caplog(caplog.records, "merino.providers.widgets.travel.kayak.backends.kayak")
     assert [record.message for record in records] == ["Kayak autocomplete request failed"]
     assert API_KEY not in caplog.text
-    statsd_mock.increment.assert_called_once_with("kayak.request.autocomplete.failed")
+    statsd_mock.increment.assert_called_once_with(
+        "kayak.request.autocomplete.failed",
+        tags={"vertical": "flights", "error_type": "HTTPStatusError", "status": str(status_code)},
+    )
+    statsd_mock.timing.assert_called_once_with(
+        "kayak.request.autocomplete.get",
+        value=ANY,
+        tags={"vertical": "flights", "outcome": "failed"},
+    )
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectTimeout("Connection timed out"),
+        ReadTimeout("Read timed out"),
+        ConnectError("Connection refused"),
+    ],
+    ids=["connect_timeout", "read_timeout", "connect_error"],
+)
 @pytest.mark.asyncio
 async def test_get_listings_transport_error(
     kayak: KayakBackend,
@@ -269,17 +298,28 @@ async def test_get_listings_transport_error(
     statsd_mock: Any,
     caplog: LogCaptureFixture,
     filter_caplog: FilterCaplogFixture,
+    error: Exception,
 ) -> None:
-    """Returns an empty list and logs a warning when the request to Kayak times out."""
+    """Returns an empty list, logs a warning and tags the failure with the error type when the
+    request to Kayak fails without a response.
+    """
     caplog.set_level(logging.WARNING)
-    http_client.get.side_effect = ConnectTimeout("Connection timed out")
+    http_client.get.side_effect = error
 
-    listings = await kayak.get_listings("new york", "en-US", "US", "flights")
+    listings = await kayak.get_listings("new york", "en-US", "US", "hotels")
 
     assert listings == []
     records = filter_caplog(caplog.records, "merino.providers.widgets.travel.kayak.backends.kayak")
     assert [record.message for record in records] == ["Kayak autocomplete request failed"]
-    statsd_mock.increment.assert_called_once_with("kayak.request.autocomplete.failed")
+    statsd_mock.increment.assert_called_once_with(
+        "kayak.request.autocomplete.failed",
+        tags={"vertical": "hotels", "error_type": type(error).__name__},
+    )
+    statsd_mock.timing.assert_called_once_with(
+        "kayak.request.autocomplete.get",
+        value=ANY,
+        tags={"vertical": "hotels", "outcome": "failed"},
+    )
 
 
 @pytest.mark.parametrize(
@@ -322,7 +362,14 @@ async def test_get_listings_invalid_response(
     assert [record.message for record in records] == [
         "Kayak autocomplete response has incorrect shape"
     ]
-    statsd_mock.increment.assert_called_once_with("kayak.response.invalid")
+    statsd_mock.increment.assert_called_once_with(
+        "kayak.response.autocomplete.invalid", tags={"vertical": vertical}
+    )
+    statsd_mock.timing.assert_called_once_with(
+        "kayak.request.autocomplete.get",
+        value=ANY,
+        tags={"vertical": vertical, "outcome": "success"},
+    )
 
 
 @pytest.mark.asyncio
@@ -337,7 +384,9 @@ async def test_get_listings_non_json_response(
     listings = await kayak.get_listings("new york", "en-US", "US", "flights")
 
     assert listings == []
-    statsd_mock.increment.assert_called_once_with("kayak.response.invalid")
+    statsd_mock.increment.assert_called_once_with(
+        "kayak.response.autocomplete.invalid", tags={"vertical": "flights"}
+    )
 
 
 @pytest.mark.asyncio
