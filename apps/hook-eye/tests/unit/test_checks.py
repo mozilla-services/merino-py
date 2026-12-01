@@ -73,4 +73,7 @@ async def test_check_loop_death_is_logged(caplog: pytest.LogCaptureFixture) -> N
         assert not check.is_alive()
         on_stop.assert_called_once_with()
 
-    assert "The loop of check doomed died" in caplog.text
+    [record] = [r for r in caplog.records if r.getMessage() == "A check's loop died"]
+    assert record.levelname == "ERROR"
+    assert getattr(record, "check", None) == "doomed"
+    assert record.exc_info is not None and isinstance(record.exc_info[1], _LoopKiller)
