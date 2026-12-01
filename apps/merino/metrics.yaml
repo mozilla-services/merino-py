@@ -497,40 +497,79 @@ providers/rss/wikimedia_potd:
     alert_policy: []
 
 providers/travel/kayak:
+  travel.request.timing:
+    description: |
+      A timer to measure how long it takes to return a response for travel listings.
+    type: timing
+    labels:
+      - name: vertical
+        description: |
+          The travel vertical requested: "flights", "hotels" or "cars".
+    scope: |
+      The "api/v1/widgets/travel" API endpoint.
+    alert_policy: []
+
   kayak.request.autocomplete.get:
     description: |
-      A timer covering the count and latency of Kayak autocomplete API requests.
+      A timer covering the count and latency of Kayak autocomplete API requests, from sending
+      the request to checking the response status. Response parsing is not included.
     type: timing
-    labels: [] # no labels
+    labels:
+      - name: vertical
+        description: |
+          The travel vertical requested: "flights", "hotels" or "cars".
+      - name: outcome
+        description: |
+          "success" for a 2xx response, or "failed" for a transport error or a non-2xx
+          response.
     scope: |
-      The "api/v1/travel" API endpoint.
+      The "api/v1/widgets/travel" API endpoint.
     alert_policy: []
 
   kayak.request.autocomplete.success:
     description: |
-      A counter for successful Kayak autocomplete API requests.
+      A counter for Kayak autocomplete API requests that returned travel listings
+      (including an empty list).
     type: counter
-    labels: [] # no labels
+    labels:
+      - name: vertical
+        description: |
+          The travel vertical requested: "flights", "hotels" or "cars".
     scope: |
-      The "api/v1/travel" API endpoint.
+      The "api/v1/widgets/travel" API endpoint.
     alert_policy: []
 
   kayak.request.autocomplete.failed:
     description: |
       A counter for failed Kayak autocomplete API requests (HTTP or transport errors).
     type: counter
-    labels: [] # no labels
+    labels:
+      - name: vertical
+        description: |
+          The travel vertical requested: "flights", "hotels" or "cars".
+      - name: error_type
+        description: |
+          The name of the httpx exception raised, e.g. "HTTPStatusError", "ConnectTimeout",
+          "ReadTimeout" or "ConnectError".
+      - name: status
+        description: |
+          The HTTP status code of the response, e.g. "401" or "429". Only set when
+          error_type is "HTTPStatusError".
     scope: |
-      The "api/v1/travel" API endpoint.
+      The "api/v1/widgets/travel" API endpoint.
     alert_policy: []
 
-  kayak.response.invalid:
+  kayak.response.autocomplete.invalid:
     description: |
-      A counter for Kayak autocomplete responses that could not be parsed.
+      A counter for Kayak autocomplete responses that could not be parsed into travel
+      listings. Previously named "kayak.response.invalid".
     type: counter
-    labels: [] # no labels
+    labels:
+      - name: vertical
+        description: |
+          The travel vertical requested: "flights", "hotels" or "cars".
     scope: |
-      The "api/v1/travel" API endpoint.
+      The "api/v1/widgets/travel" API endpoint.
     alert_policy: []
 
 providers/widgets/wrexham:

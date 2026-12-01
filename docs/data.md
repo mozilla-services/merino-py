@@ -221,25 +221,6 @@ The weather provider records additional metrics.
 - `merino.providers.accuweather.skip_cities_mapping.total.size` - A counter to measure the total number of occurrences cities were skipped due to no location
 - `merino.providers.accuweather.skip_cities_mapping.unique.size` - A counter to measure the number of unique cities that are skipped due to no location
 
-### Travel (Kayak)
-
-The travel widget provider records the following metrics. All of them are tagged with
-`vertical` (`flights`, `hotels` or `cars`).
-
-- `travel.request.timing` - A timer to measure the duration (in ms) of a `/widgets/travel`
-  request.
-- `kayak.request.autocomplete.get` - A timer to measure the duration (in ms) of a request to the
-  Kayak autocomplete API. Tagged with `outcome` (`success`, or `failed` for transport errors and
-  non-2xx responses).
-- `kayak.request.autocomplete.success` - A counter to measure the number of successful Kayak
-  autocomplete requests.
-- `kayak.request.autocomplete.failed` - A counter to measure the number of failed Kayak
-  autocomplete requests. Tagged with `error_type` (the `httpx` exception name, e.g.
-  `HTTPStatusError`, `ConnectTimeout`, `ReadTimeout`), and `status` (the HTTP status code) for
-  non-2xx responses.
-- `kayak.response.autocomplete.invalid` - A counter to measure the number of Kayak autocomplete
-  responses that could not be parsed into travel listings.
-
 ### Curated Recommendations
 
 The following additional metrics are recorded when curated recommendations are requested.
