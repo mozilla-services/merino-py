@@ -8,6 +8,7 @@ import hashlib
 from pydantic import HttpUrl
 from merino.configs import settings
 from merino.providers.suggest.finance.backends.protocol import (
+    PriceDetails,
     TickerMatch,
     TickerSnapshot,
     TickerSummary,
@@ -241,13 +242,16 @@ def build_ticker_summary(snapshot: TickerSnapshot, image_url: HttpUrl | None) ->
     company = str(entry["company"]) if entry else (snapshot.name or ticker)
     exchange = str(entry["exchange"]) if entry else ""
     serp_query = f"{ticker} stock"
-    last_price = f"${snapshot.last_trade_price} USD"
+    # Polygon only covers US markets, so every price is in USD.
+    currency = "USD"
+    last_price = f"${snapshot.last_trade_price} {currency}"
     todays_change_perc = snapshot.todays_change_percent
 
     return TickerSummary(
         ticker=ticker,
         name=company,
         last_price=last_price,
+        last_price_details=PriceDetails(value=snapshot.last_trade_price, currency=currency),
         todays_change_perc=todays_change_perc,
         query=serp_query,
         image_url=image_url,

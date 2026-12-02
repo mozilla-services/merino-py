@@ -33,6 +33,7 @@ from merino.providers.suggest.finance.backends.polygon.errors import (
 from merino.providers.suggest.finance.backends.protocol import (
     FinanceManifest,
     GetManifestResultCode,
+    PriceDetails,
     TickerSnapshot,
     TickerSummary,
 )
@@ -201,6 +202,7 @@ def fixture_ticker_summary() -> TickerSummary:
         ticker="AAPL",
         name="Apple Inc",
         last_price="$120.47 USD",
+        last_price_details=PriceDetails(value="120.47", currency="USD"),
         todays_change_perc="0.82",
         query="AAPL stock",
         image_url=None,

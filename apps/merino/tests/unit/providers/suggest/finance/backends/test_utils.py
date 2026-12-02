@@ -22,6 +22,7 @@ from merino.providers.suggest.finance.backends.polygon.utils import (
 )
 
 from merino.providers.suggest.finance.backends.protocol import (
+    PriceDetails,
     TickerMatch,
     TickerSnapshot,
     TickerSummary,
@@ -385,6 +386,7 @@ def test_build_ticker_summary_success() -> None:
         ticker="AAPL",
         name="Apple Inc",
         last_price="$120.47 USD",
+        last_price_details=PriceDetails(value="120.47", currency="USD"),
         todays_change_perc="+0.82",
         query="AAPL stock",
         image_url=None,
