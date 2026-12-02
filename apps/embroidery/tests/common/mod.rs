@@ -5,6 +5,7 @@
     clippy::expect_used,
     reason = "test helpers panic on unexpected failures"
 )]
+#![allow(dead_code, reason = "each test crate uses a subset of the helpers")]
 
 use std::time::Duration;
 
@@ -69,6 +70,15 @@ impl TestDb {
             pool,
             _container: container,
         }
+    }
+
+    /// Starts PostgreSQL and applies every migration.
+    pub(crate) async fn migrated() -> Self {
+        let db = Self::start().await;
+        embroidery::infra::db::migrate(db.pool())
+            .await
+            .expect("migrations apply to an empty database");
+        db
     }
 
     pub(crate) fn pool(&self) -> &PgPool {
