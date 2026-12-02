@@ -215,7 +215,7 @@ async def get_travel_listings(
     metrics_client: Client = request.scope[ScopeKey.METRICS_CLIENT]
     languages = get_accepted_languages(accept_language)
 
-    with metrics_client.timeit("travel.request.timing"):
+    with metrics_client.timeit("travel.request.timing", tags={"vertical": vertical}):
         listings = await provider.get_listings(q, languages[0], market, vertical)
 
     return JSONResponse(content=jsonable_encoder(listings))
