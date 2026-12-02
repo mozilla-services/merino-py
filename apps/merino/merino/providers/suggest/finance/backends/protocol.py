@@ -2,7 +2,7 @@
 
 from enum import Enum
 from typing import Dict, Protocol
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl
 
 from merino.exceptions import BackendError
 from merino.utils.gcs.models import Image
@@ -40,12 +40,22 @@ class TickerMatch(BaseModel):
     is_etf: bool
 
 
+class PriceDetails(BaseModel):
+    """Unformatted price, so clients can localize the number and the currency."""
+
+    value: str = Field(description="Numeric price value, e.g. `349.08`.")
+    currency: str = Field(description="ISO 4217 currency code, e.g. `USD`.")
+
+
 class TickerSummary(BaseModel):
     """Ticker summary."""
 
     ticker: str
     name: str
     last_price: str
+    last_price_details: PriceDetails = Field(
+        description="`last_price` split into its numeric value and currency code."
+    )
     todays_change_perc: str
     query: str
     exchange: str

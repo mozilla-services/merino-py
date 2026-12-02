@@ -17,6 +17,7 @@ from merino.providers.suggest.finance.backends.polygon.errors import (
     PolygonErrorMessages,
 )
 from merino.providers.suggest.finance.backends.protocol import (
+    PriceDetails,
     TickerMatch,
     TickerSnapshot,
     TickerSummary,
@@ -76,6 +77,7 @@ def fixture_AAPL_ticker_summary() -> TickerSummary:
         ticker="AAPL",
         name="Apple Inc",
         last_price="$100 USD",
+        last_price_details=PriceDetails(value="100", currency="USD"),
         todays_change_perc="+5.67",
         query="AAPL stock",
         image_url=None,
@@ -110,6 +112,7 @@ def test_suggest_for_finance_suggestion_returns_suggestion_for_valid_ticker(
     assert actual_ticker_summary["ticker"] == "AAPL"
     assert actual_ticker_summary["name"] == "Apple Inc"
     assert actual_ticker_summary["last_price"] == "$100 USD"
+    assert actual_ticker_summary["last_price_details"] == {"value": "100", "currency": "USD"}
     assert actual_ticker_summary["todays_change_perc"] == "+5.67"
     assert actual_ticker_summary["query"] == "AAPL stock"
     assert actual_ticker_summary["exchange"] == "NASDAQ"
@@ -152,6 +155,7 @@ def test_suggest_finance_returns_default_etfs_for_newtab_source(
             ticker=ticker,
             name=f"{ticker} ETF",
             last_price="$100 USD",
+            last_price_details=PriceDetails(value="100", currency="USD"),
             todays_change_perc="+1.0",
             query=f"{ticker} stock",
             image_url=None,
@@ -222,6 +226,7 @@ def test_suggest_finance_newtab_returns_quote_for_unmapped_ticker(
         ticker="KLAR",
         name="Klarna Group plc",
         last_price="$14.55 USD",
+        last_price_details=PriceDetails(value="14.55", currency="USD"),
         todays_change_perc="+2.14",
         query="KLAR stock",
         image_url=None,

@@ -3077,6 +3077,27 @@
         "title": "PolygonDetails",
         "description": "Polygon specific fields."
       },
+      "PriceDetails": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value",
+            "description": "Numeric price value, e.g. `349.08`."
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "description": "ISO 4217 currency code, e.g. `USD`."
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "currency"
+        ],
+        "title": "PriceDetails",
+        "description": "Unformatted price, so clients can localize the number and the currency."
+      },
       "PrivacyOverrides": {
         "properties": {
           "iv_in_telemetry": {
@@ -3735,6 +3756,10 @@
             "type": "string",
             "title": "Last Price"
           },
+          "last_price_details": {
+            "$ref": "#/components/schemas/PriceDetails",
+            "description": "`last_price` split into its numeric value and currency code."
+          },
           "todays_change_perc": {
             "type": "string",
             "title": "Todays Change Perc"
@@ -3767,6 +3792,7 @@
           "ticker",
           "name",
           "last_price",
+          "last_price_details",
           "todays_change_perc",
           "query",
           "exchange",
