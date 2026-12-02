@@ -46,6 +46,25 @@ USER app
 # Set entrypoint to use uv
 ENTRYPOINT ["uv", "run", "--no-project", "python", "-m", "merino.jobs.cli"]
 
+# Create a build context that can be used for running the framed widgets promoter job
+# Largely a copy of the job-runner target, but with a little customization
+FROM app_base AS framed_widgets_promoter
+
+RUN apt-get update && \
+    apt-get install --yes curl && \
+    apt-get -q --yes autoremove && \
+    apt-get clean && \
+    rm -rf /root/.cache && \
+    rm -rf /var/lib/apt/lists/*
+
+# download the Wiz CLI and make it executable
+RUN curl -fsSLo /tmp/wizcli https://downloads.wiz.io/v1/wizcli/latest/wizcli-linux-amd64 && chmod +x /tmp/wizcli
+
+USER app
+
+# Set entrypoint to use uv
+ENTRYPOINT ["uv", "run", "--no-project", "python", "-m", "merino.jobs.cli"]
+
 # Now create the final context that runs the web api
 FROM app_base AS web_api
 

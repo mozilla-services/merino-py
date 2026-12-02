@@ -122,6 +122,10 @@ integration-test-fixtures: $(INSTALL_STAMP)  ##  List fixtures in use per integr
 docker-build-jobs:  ## Build the docker image for Merino job runner named "merino-jobs:build"
 	docker build -f $(APP_PROJECT_DIR)/Dockerfile --target job_runner -t merino-jobs:build .
 
+.PHONY: docker-build-framed-widgets-promoter
+docker-build-framed-widgets-promoter:  ## Build the docker image for Merino job runner named "merino-framed-widgets-promoter:build"
+	docker build -f $(APP_PROJECT_DIR)/Dockerfile --target framed_widgets_promoter -t merino-framed-widgets-promoter:build .
+
 .PHONY: load-tests
 load-tests:  ##  Run local execution of (Locust) load tests
 	docker compose \
