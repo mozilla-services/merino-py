@@ -14,6 +14,7 @@ use std::time::Duration;
 use std::{collections::HashMap, fmt, net::IpAddr, path::Path, str::FromStr};
 
 use config::{File, FileFormat};
+use secrecy::SecretString;
 use serde::{Deserialize, Deserializer};
 use tracing_subscriber::EnvFilter;
 
@@ -32,6 +33,7 @@ pub struct Config {
     /// Selected by `EMBROIDERY_ENV` only; the TOML files can't change it.
     pub env: Environment,
     pub server: ServerConfig,
+    pub database: DatabaseConfig,
     pub logging: LoggingConfig,
 }
 
@@ -46,6 +48,22 @@ pub struct ServerConfig {
         deserialize_with = "duration_from_secs"
     )]
     pub request_timeout: Duration,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DatabaseConfig {
+    /// `postgres://user:password@host:port/database`. Contains the password, so deployments set it
+    /// with `EMBROIDERY_DATABASE__URL` and `Debug` redacts it.
+    pub url: SecretString,
+    /// Pool size per process.
+    pub max_connections: u32,
+    /// Maximum wait for a free connection before a query fails.
+    #[serde(
+        rename = "acquire_timeout_secs",
+        deserialize_with = "duration_from_secs"
+    )]
+    pub acquire_timeout: Duration,
 }
 
 #[derive(Debug, Deserialize)]
@@ -183,6 +201,18 @@ impl Config {
                 reason: "must be greater than 0".to_owned(),
             });
         }
+        if self.database.max_connections == 0 {
+            return Err(ConfigError::Invalid {
+                key: "database.max_connections",
+                reason: "must be greater than 0".to_owned(),
+            });
+        }
+        if self.database.acquire_timeout.is_zero() {
+            return Err(ConfigError::Invalid {
+                key: "database.acquire_timeout_secs",
+                reason: "must be greater than 0".to_owned(),
+            });
+        }
         if let Err(err) = EnvFilter::try_new(&self.logging.level) {
             return Err(ConfigError::Invalid {
                 key: "logging.level",
@@ -199,16 +229,24 @@ fn duration_from_secs<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Dura
 
 #[cfg(test)]
 mod tests {
+    use secrecy::ExposeSecret as _;
+
     use super::*;
 
     /// A directory without local overrides.
     const NO_LOCAL: &str = "/nonexistent";
 
+    const DATABASE_URL_VAR: &str = "EMBROIDERY_DATABASE__URL";
+
+    /// Loads with `vars`, adding a database URL unless `vars` sets one: only development has a URL
+    /// in its TOML file.
     fn load(vars: &[(&str, &str)], local_dir: impl AsRef<Path>) -> Result<Config, ConfigError> {
-        let vars = vars
+        let mut vars: HashMap<String, String> = vars
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
+        vars.entry(DATABASE_URL_VAR.to_owned())
+            .or_insert_with(|| "postgres://localhost/test".to_owned());
         Config::load_from(vars, local_dir.as_ref())
     }
 
@@ -221,6 +259,55 @@ mod tests {
         assert_eq!(config.server.port, 8000);
         assert_eq!(config.server.request_timeout, Duration::from_secs(10));
         assert_eq!(config.logging.format, LogFormat::Mozlog);
+        assert_eq!(config.database.max_connections, 10);
+        assert_eq!(config.database.acquire_timeout, Duration::from_secs(5));
+    }
+
+    #[test]
+    fn database_url_comes_from_env_var() {
+        let config = load(
+            &[
+                ("EMBROIDERY_ENV", "production"),
+                (DATABASE_URL_VAR, "postgres://u:p@db:5432/embroidery"),
+            ],
+            NO_LOCAL,
+        )
+        .unwrap();
+
+        assert_eq!(
+            config.database.url.expose_secret(),
+            "postgres://u:p@db:5432/embroidery"
+        );
+    }
+
+    #[test]
+    fn missing_database_url_fails_outside_development() {
+        let vars = HashMap::from([("EMBROIDERY_ENV".to_owned(), "production".to_owned())]);
+
+        let err = Config::load_from(vars, Path::new(NO_LOCAL)).unwrap_err();
+
+        assert!(err.to_string().contains("url"), "{err}");
+    }
+
+    #[test]
+    fn debug_output_redacts_database_url() {
+        let config = load(
+            &[(DATABASE_URL_VAR, "postgres://u:hunter2@db/embroidery")],
+            NO_LOCAL,
+        )
+        .unwrap();
+
+        assert!(!format!("{config:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn zero_max_connections_fails() {
+        let err = load(&[("EMBROIDERY_DATABASE__MAX_CONNECTIONS", "0")], NO_LOCAL).unwrap_err();
+
+        assert!(
+            err.to_string().contains("database.max_connections"),
+            "{err}"
+        );
     }
 
     #[test]

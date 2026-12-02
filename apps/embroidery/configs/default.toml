@@ -13,3 +13,11 @@ request_timeout_secs = 10
 format = "mozlog"
 # An `EnvFilter` directive, for example `info` or `embroidery=debug,tower_http=info`.
 level = "info"
+
+[database]
+# No `url` here: it contains the password. Deployments set `EMBROIDERY_DATABASE__URL`.
+# Pool size per process. The total across the service is replicas × max_connections plus the
+# CronJobs' pools, which must stay below the Cloud SQL instance's `max_connections`.
+max_connections = 10
+# Maximum wait for a free connection before a query fails.
+acquire_timeout_secs = 5

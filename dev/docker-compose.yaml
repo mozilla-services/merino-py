@@ -35,6 +35,21 @@ services:
       - ./local_setup/gcs/:/data
     command: -port=4443 -public-host=localhost:4443 -scheme=http
 
+  # Embroidery's database for `embroidery serve` in development. Same major version as Cloud SQL.
+  # Port 55432 keeps clear of a Postgres installed on the host.
+  embroidery-postgres:
+    image: postgres:18-alpine
+    container_name: embroidery-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: embroidery
+      POSTGRES_PASSWORD: embroidery
+      POSTGRES_DB: embroidery
+    ports:
+      - 55432:5432
+    volumes:
+      - embroidery_postgres:/var/lib/postgresql
+
   # Adapted from https://github.com/elastic/elasticsearch/blob/main/docs/reference/setup/install/docker/docker-compose.yml
   # Removed auth and certs, disabled ml, running in single-node rather than cluster mode
   # And using custom image to install plugins
@@ -219,6 +234,7 @@ services:
 volumes:
   redis_primary:
   redis_replica:
+  embroidery_postgres:
   kibanadata:
     driver: local
   esdata01:
