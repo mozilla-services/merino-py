@@ -23,7 +23,7 @@ WHERE
  submission_timestamp BETWEEN TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 14 DAY) AND CURRENT_TIMESTAMP()
 AND query is not NULL
 GROUP BY 1, 2
-HAVING impressions >= 3000 AND clicks <= 1000
+HAVING impressions >= 3000
 ORDER BY 1, 4 DESC
 """
 
@@ -138,9 +138,12 @@ ORDER BY 1, 4 DESC
         """Add 3 to the click count for each row where impressions >= 3.
         This adjustment is based on the 95% confidence interval when observing 0 event
         for a rare random variable (which follows a Poisson Distribution).
+        Adjusted clicks are capped at impressions so clicks never exceed impressions.
         """
         return [
-            {**row, "clicks": row["clicks"] + 3} if row["impressions"] >= 3 else row
+            {**row, "clicks": min(row["clicks"] + 3, row["impressions"])}
+            if row["impressions"] >= 3
+            else row
             for row in data
         ]
 

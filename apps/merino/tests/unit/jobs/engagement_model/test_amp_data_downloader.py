@@ -188,6 +188,20 @@ def test_apply_click_adjustment_adds_3_to_clicks_when_impressions_at_least_3():
     ]
 
 
+@pytest.mark.parametrize(
+    ("clicks", "expected_clicks"),
+    [(3000, 3000), (2998, 3000), (2997, 3000), (2996, 2999), (2995, 2998)],
+    ids=["clicks_eq_impressions", "minus_2", "minus_3", "minus_4", "minus_5"],
+)
+def test_apply_click_adjustment_caps_clicks_at_impressions(
+    clicks: int, expected_clicks: int
+) -> None:
+    """Test that adjusted clicks never exceed impressions."""
+    data = [{"advertiser": "amazon", "query": "amazon", "impressions": 3000, "clicks": clicks}]
+    result = EngagementDataDownloader.apply_click_adjustment(data)
+    assert result[0]["clicks"] == expected_clicks
+
+
 def test_aggregate_data_returns_zeros():
     """Test that aggregate_data returns zeros (not yet consumed)."""
     transformed = {
