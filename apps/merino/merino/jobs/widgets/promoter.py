@@ -9,7 +9,7 @@ import typer
 logger = logging.getLogger(__name__)
 
 cli = typer.Typer(
-    name="framed_widget_promoter",
+    name="framed_widgets_promoter",
     help="Promotes framed widgets from quarantine buckets to public-facing buckets.",
 )
 

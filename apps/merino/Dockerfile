@@ -50,15 +50,13 @@ ENTRYPOINT ["uv", "run", "--no-project", "python", "-m", "merino.jobs.cli"]
 # Largely a copy of the job-runner target, but with a little customization
 FROM app_base AS framed_widgets_promoter
 
-RUN apt-get update && \
-    apt-get install --yes curl && \
-    apt-get -q --yes autoremove && \
-    apt-get clean && \
-    rm -rf /root/.cache && \
-    rm -rf /var/lib/apt/lists/*
+# latest as of 2026-12-02
+ARG WIZCLI_VERSION=1.87.0
 
 # download the Wiz CLI and make it executable
-RUN curl -fsSLo /usr/local/bin/wizcli https://downloads.wiz.io/v1/wizcli/latest/wizcli-linux-amd64 && chmod +x /usr/local/bin/wizcli
+ADD --chmod=755 \
+    https://downloads.wiz.io/v1/wizcli/${WIZCLI_VERSION}/wizcli-linux-amd64 \
+    /usr/local/bin/wizcli
 
 USER app
 
