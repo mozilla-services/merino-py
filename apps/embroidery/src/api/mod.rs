@@ -1,7 +1,8 @@
 //! HTTP API: routes, middleware, shared state, `AppError` and the Dockerflow handlers.
 //!
 //! May depend on `catalog`, `domain` and `config`. Handlers stay thin: extract, call `catalog`,
-//! respond. No SQL here.
+//! respond. No SQL here. The one exception is `/__heartbeat__`, which pings the pool through
+//! `infra::db::ping`: a readiness check isn't a catalog operation.
 
 mod dockerflow;
 mod error;
