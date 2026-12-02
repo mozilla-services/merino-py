@@ -138,9 +138,12 @@ ORDER BY 1, 4 DESC
         """Add 3 to the click count for each row where impressions >= 3.
         This adjustment is based on the 95% confidence interval when observing 0 event
         for a rare random variable (which follows a Poisson Distribution).
+        Adjusted clicks are capped at impressions - 1 so consumers' Beta parameters stay positive.
         """
         return [
-            {**row, "clicks": row["clicks"] + 3} if row["impressions"] >= 3 else row
+            {**row, "clicks": min(row["clicks"] + 3, row["impressions"] - 1)}
+            if row["impressions"] >= 3
+            else row
             for row in data
         ]
 
