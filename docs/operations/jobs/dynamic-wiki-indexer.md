@@ -14,6 +14,48 @@ The reasons to keep the job code close to the application code are:
 If your reason for re-running the job is needing to update the blocklist to avoid certain suggestions from being displayed,
 please see the [wikipedia blocklist runbook][wiki_blocklist_runbook].
 
+## Commands
+
+The job is made of three `merino-jobs` commands. Each one depends what the previous one produces, so they must run in order:
+
+| Command                                                                  | What it does                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wikipedia-indexer copy-export --language <lang>`                        | Copies the newest complete CirrusSearch export for `<lang>` from Wikimedia to GCS. See [Where the exports come from](#where-the-exports-come-from).                                                                              |
+| `wikipedia-article-blocklist generate`                                   | Reads the English export from GCS and writes the title and Wikidata QID of every article in a blocked category to `{gcs_storage_bucket}/{destination_prefix}/latest.csv`. It needs the English export from step 1.              |
+| `wikipedia-indexer index --language <lang> --mode <mode>`                | Reads the export and the article blocklist from GCS (english export needed), then builds and publishes the index, uploads the titles it blocked, or both. See [Run modes](#run-modes).                                                                   |
+
+The article blocklist is only built from the English export. Articles are matched by QID rather than title, so the same blocklist applies to every language.
+
+
+### Languages and modes
+
+- `copy-export`, and `index --mode blocklist-only` jobs, accept any language in `jobs.wikipedia_indexer.supported_languages`. That's currently 21 languages, the same set the [offline uploader](./wikipedia-offline-uploader.md) uploads.
+- `index` in the `index-only` and `both` modes only accepts the languages in `suggest_supported_languages`, which are the languages Online Wiki suggest supports. Only these have an Elasticsearch alias setting (`<lang>_es_alias`).
+
+### Run modes
+
+| Mode              | Builds and publishes the index | Uploads blocked titles | Use it for                                                                                  |
+| ----------------- | ------------------------------ | ---------------------- | ------------------------------------------------------------------------------------------- |
+| `both` (default)  | Yes                            | Yes                    | Languages  online wiki  supports                                                      |
+| `index-only`      | Yes                            | No                     | Rebuilding an index without touching the blocked titles.                                    |
+| `blocklist-only`  | No                             | Yes                    | Languages that are only served offline, which need blocked titles for the offline uploader. |
+
+Note: In `both` mode, a failed blocked titles upload is logged as `Failed to upload blocked titles` and the run still succeeds, as the index is already published. 
+
+
+### Blocked titles
+
+Each `both` or `blocklist-only` run uploads the titles of the articles it matched in the article blocklist, so the [offline uploader](./wikipedia-offline-uploader.md) can exclude the same articles. It writes two objects to the article blocklist bucket:
+
+```
+<destination>/<lang>-<YYYYMMDDHHMMSS>.csv
+<destination>/<lang>-latest.csv
+```
+
+`<destination>` is `blocked_titles_destination` when set, and otherwise `<article blocklist prefix>/blocked_titles`. The `-latest.csv` object is a copy of the newest timestamped one, so each language has its own latest copy.
+
+The file uses the same format as the offline uploader's `dynamic_wikipedia_blocklist.csv`: a `title` header, then one title per row. Each title has its spaces replaced with underscores, is casefolded, and is base64 encoded.
+
 ## Where the exports come from
 
 The `copy-export` step reads Wikimedia's CirrusSearch index dumps from
@@ -48,7 +90,7 @@ Note that objects from the previous single-file layout
 
 ## Cross-cluster replication
 
-### Prerequesites
+### Prerequisites
 
 Auto-follow patterns must be configured for wikipedia indices on follower clusters. Auto-follow should _ignore_ any indices with the "temp-" prefix, as temporary indices are used to perform operations on leader indices which don't replicate to followers (e.g. refresh, force-merge segments). Index lifecycle management rules are not cloned, so all follower clusters must be set up with appropriate ILM rules.
 
@@ -103,11 +145,9 @@ followers too.
 If running on a cluster that has no followers, the job will wait out the full `follower_discovery_period` (see [configuration](#configuration) below) but
 otherwise should proceed successfully.
 
-### Configuration
+### Follower sync settings
 
-The settings live under `[default.jobs.wikipedia_indexer]` in
-`apps/merino/merino/configs/default.toml`. You can override them with environment
-variables or with the matching `merino-jobs wikipedia-indexer index` CLI options:
+These settings control how long the job waits for followers before it flips the alias. They're part of the job's [configuration](#configuration), and you can also set them with the matching `merino-jobs wikipedia-indexer index` CLI options:
 
 | Setting                       | Default | Description                                                                                                     |
 | ----------------------------- | ------- | --------------------------------------------------------------------------------------------------------------- |
@@ -125,6 +165,30 @@ pattern `--follower-sync-timeout`.
 port 9201) with a matching auto-follow pattern. See
 [Elasticsearch in Dependencies](../../dev/dependencies.md#elasticsearch), which also
 covers the 30-day trial license that CCR requires locally.
+
+## Configuration
+
+The indexer's settings live under `[default.jobs.wikipedia_indexer]` in
+`apps/merino/merino/configs/default.toml`. The location of the article blocklist lives under
+`[default.jobs.wikipedia_article_blocklist]`, because the article blocklist job writes it and
+the indexer reads it. You can override any setting with an environment variable, and most also have a matching CLI option.
+
+| Setting                                           | Description                                                                                                     |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `es_url`, `es_api_key`                            | The Elasticsearch cluster to index into.                                                                        |
+| `gcs_path`, `gcp_project`                         | Where `copy-export` writes the exports and where the other commands read them from.                             |
+| `export_base_url`                                 | Where `copy-export` reads the exports from.                                                                     |
+| `supported_languages`                             | Languages `copy-export` and `blocklist-only` runs accept. See [Languages and modes](#languages-and-modes).                          |
+| `<lang>_es_alias`                                 | The alias the index for `<lang>` is published under.                                                            |
+| `index_version`                                   | The index version, filled into `{version}` in the alias.                                                        |
+| `total_docs`                                      | Estimate of the documents in the export. Used for progress reporting and [scoring](#scoring).                   |
+| `blocklist_file_url`                              | The category blocklist the article blocklist job reads.                                                         |
+| `blocked_titles_destination`                      | Where to upload the [blocked titles](#blocked-titles). Empty means `<article blocklist prefix>/blocked_titles`. |
+| `follower_*`                                      | See [Follower sync settings](#follower-sync-settings).                                                          |
+| `wikipedia_article_blocklist.gcs_storage_bucket`  | The bucket the article blocklist is written to and read from. Blocked titles are uploaded here too. Required.   |
+| `wikipedia_article_blocklist.gcs_storage_project` | The GCP project of that bucket. Required.                                                                       |
+| `wikipedia_article_blocklist.destination_prefix`  | The folder in that bucket for the article blocklist. Required.                                                  |
+
 
 ## Running the job in Airflow
 
