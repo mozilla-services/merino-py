@@ -20,6 +20,12 @@ def test_build_manifest_happy_path() -> None:
         mock_settings.widgets.providers.framed.bucket_name_wrexhamafc = "test"
         mock_settings.widgets.providers.framed.bucket_name_yahoo_horoscope = "test"
         mock_settings.widgets.providers.framed.bucket_name_yahoo_solitaire = "test"
+        mock_settings.widgets.providers.framed.bucket_name_quarantine_yahoo_horoscope = (
+            "test-quarantine-horoscope"
+        )
+        mock_settings.widgets.providers.framed.bucket_name_quarantine_yahoo_solitaire = (
+            "test-quarantine-solitaire"
+        )
         mock_settings.widgets.providers.framed.cdn_hostname_kayak_travel = "test"
         mock_settings.widgets.providers.framed.cdn_hostname_wrexhamafc = "test"
         mock_settings.widgets.providers.framed.cdn_hostname_yahoo_horoscope = "test"
@@ -28,6 +34,14 @@ def test_build_manifest_happy_path() -> None:
         widgets = build_manifest()
 
         assert len(widgets) == 4
+
+        quarantine_buckets = {widget.id: widget.quarantine_bucket_name for widget in widgets}
+        assert quarantine_buckets == {
+            "travel": "",
+            "wrexhamAFC": "",
+            "horoscopes": "test-quarantine-horoscope",
+            "solitaire": "test-quarantine-solitaire",
+        }
 
 
 def test_build_manifest_missing_values() -> None:
@@ -43,6 +57,8 @@ def test_build_manifest_missing_values() -> None:
         mock_settings.widgets.providers.framed.bucket_name_wrexhamafc = "test"
         mock_settings.widgets.providers.framed.bucket_name_yahoo_horoscope = ""
         mock_settings.widgets.providers.framed.bucket_name_yahoo_solitaire = "test"
+        mock_settings.widgets.providers.framed.bucket_name_quarantine_yahoo_horoscope = "test"
+        mock_settings.widgets.providers.framed.bucket_name_quarantine_yahoo_solitaire = "test"
         mock_settings.widgets.providers.framed.cdn_hostname_kayak_travel = "test"
         mock_settings.widgets.providers.framed.cdn_hostname_wrexhamafc = "test"
         mock_settings.widgets.providers.framed.cdn_hostname_yahoo_horoscope = "test"

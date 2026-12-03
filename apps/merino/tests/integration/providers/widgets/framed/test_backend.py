@@ -63,6 +63,7 @@ def fixture_backend(async_storage: Storage, framed_bucket: Bucket) -> FramedWidg
     backend.widgets_manifest = [
         FramedWidgetGCS(
             bucket_name=BUCKET_NAME,
+            quarantine_bucket_name="",
             cdn_host="framed.example.com",
             enabled=True,
             id="test",
@@ -143,6 +144,7 @@ class TestFetch:
         backend.widgets_manifest.append(
             FramedWidgetGCS(
                 bucket_name="does-not-exist",
+                quarantine_bucket_name="",
                 cdn_host="missing.example.com",
                 enabled=True,
                 id="missing",

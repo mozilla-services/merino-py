@@ -21,6 +21,9 @@ class FramedWidgetGCS(FramedWidget):
     """Model for monitoring a framed widget in GCS."""
 
     bucket_name: str = Field(description="The GCS bucket name.")
+    quarantine_bucket_name: str = Field(
+        description="The GCS quarantine bucket name. A quarantine bucket is a non-public bucket."
+    )
     cdn_host: str = Field(description="CDN hostname for the bucket.")
 
 
