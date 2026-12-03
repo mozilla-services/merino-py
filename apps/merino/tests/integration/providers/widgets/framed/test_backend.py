@@ -179,3 +179,27 @@ class TestGetBucketFolders:
         # make sure each expected folder was found
         for folder in folders:
             assert folder.strip("/") in expected_folders
+
+
+class TestReleaseExistsInBucket:
+    """Tests against the _release_exists_in_bucket function."""
+
+    @pytest.mark.asyncio
+    async def test_returns_true_when_release_exists(self, backend: FramedWidgetsBackend) -> None:
+        """Verify True is returned if any files in the bucket match the release prefix."""
+        result = await backend._release_exists_in_bucket(
+            semver=RELEASES[0], bucket_name=BUCKET_NAME
+        )
+
+        assert result
+
+    @pytest.mark.asyncio
+    async def test_returns_false_when_release_does_not_exist(
+        self, backend: FramedWidgetsBackend
+    ) -> None:
+        """Verify False is returned if no files in the bucket match the release prefix."""
+        result = await backend._release_exists_in_bucket(
+            semver=f"{RELEASES[0]}123", bucket_name=BUCKET_NAME
+        )
+
+        assert not result

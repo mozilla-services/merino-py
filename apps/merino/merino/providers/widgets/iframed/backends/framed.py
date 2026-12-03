@@ -165,6 +165,16 @@ class FramedWidgetsBackend:
         # TODO loop to contain promotion logic for each widget.
         return None
 
+    async def _release_exists_in_bucket(self, semver: str, bucket_name: str) -> bool:
+        """Check if the given release exists in the given bucket. Used to see if a release was already promoted."""
+        bucket = Bucket(storage=self.gcs_client, name=bucket_name)
+
+        # get all blobs matching the given release's semver prefix
+        # the prefix must end with a slash so we don't get false positives
+        blobs = await bucket.list_blobs(prefix=f"{semver}/")
+
+        return len(blobs) > 0
+
     @staticmethod
     def get_highest_semver(releases: set[str]) -> str | None:
         """Filter a set of strings to only those matching a semver naming convention and return the highest version."""
