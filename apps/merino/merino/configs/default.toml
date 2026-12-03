@@ -1489,6 +1489,14 @@ standings_ttl_sec = 3600 # 1 hour
 
 
 [default.widgets.providers.framed]
+# MERINO_WIDGETS__PROVIDERS__FRAMED__WIZ_CLIENT_ID
+# The client ID needed to run Wiz scans. Set via an env var in stage & prod.
+wiz_client_id = ""
+
+# MERINO_WIDGETS__PROVIDERS__FRAMED__WIZ_CLIENT_SECRET
+# The client secret needed to run Wiz scans. Set via an env var in stage & prod.
+wiz_client_secret = ""
+
 # MERINO_WIDGETS__PROVIDERS__FRAMED__ENABLED
 # Whether this provider is enabled. Enabled by default.
 enabled = true
