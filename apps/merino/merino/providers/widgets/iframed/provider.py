@@ -16,6 +16,7 @@ from merino.configs import settings
 from merino.providers.widgets.iframed.backends.protocol import (
     FramedWidgetResponse,
     FramedWidgetsApiResponse,
+    PromotionStatus,
 )
 from merino.providers.widgets.iframed.backends.framed import FramedWidgetsBackend
 
@@ -233,9 +234,11 @@ class Provider:
 
         return widgets
 
-    async def promote_widget(self, quarantine_bucket_name: str) -> bool:  # pragma no cover
+    async def promote_widgets(
+        self,
+    ) -> dict[str, PromotionStatus] | None:  # pragma no cover
         """Promote a widget from the quarantine state to public consumable state. Called by the cron job CLI command."""
         if self.backend is None:
-            return False
+            return None
 
-        return await self.backend.promote_widget(quarantine_bucket_name=quarantine_bucket_name)
+        return await self.backend.promote_widgets()
