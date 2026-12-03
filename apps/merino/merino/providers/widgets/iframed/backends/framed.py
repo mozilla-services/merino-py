@@ -13,6 +13,7 @@ from merino.configs import settings
 from merino.providers.widgets.iframed.backends.protocol import (
     FramedWidgetResponse,
     FramedWidgetGCS,
+    PromotionStatus,
 )
 from merino.providers.widgets.iframed.backends.widgets_manifest import build_manifest
 from merino.utils import task_runner
@@ -146,6 +147,23 @@ class FramedWidgetsBackend:
         #
         # and one more "blob" for good measure.
         return {blob for blob in blobs if blob.endswith("/")}
+
+    async def promote_widgets(
+        self,
+    ) -> dict[str, PromotionStatus] | None:  # pragma no cover
+        """Promote the widget from the quarantine bucket to public bucket on success.
+
+        Returns None if the process failed. Otherwise, returns a dict with promotion status for each widget.
+        e.g
+        {
+         "horoscopes": "promoted",
+         "solitaire": "skipped",
+         "travel": "error",
+        }
+
+        """
+        # TODO loop to contain promotion logic for each widget.
+        return None
 
     @staticmethod
     def get_highest_semver(releases: set[str]) -> str | None:

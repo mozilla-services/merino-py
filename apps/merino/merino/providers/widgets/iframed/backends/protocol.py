@@ -2,7 +2,13 @@
 
 import datetime
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, HttpUrl
+
+
+# Promotion outcome for a single framed widget.
+PromotionStatus = Literal["promoted", "skipped", "error"]
 
 
 class FramedWidget(BaseModel):
