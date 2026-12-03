@@ -14,7 +14,13 @@ def build_manifest() -> list[FramedWidgetGCS]:
     _bucket_name_kayak_travel = settings.widgets.providers.framed.bucket_name_kayak_travel
     _bucket_name_wrexhamafc = settings.widgets.providers.framed.bucket_name_wrexhamafc
     _bucket_name_yahoo_horoscope = settings.widgets.providers.framed.bucket_name_yahoo_horoscope
+    _bucket_name_quarantine_yahoo_horoscope = (
+        settings.widgets.providers.framed.bucket_name_quarantine_yahoo_horoscope
+    )
     _bucket_name_yahoo_solitaire = settings.widgets.providers.framed.bucket_name_yahoo_solitaire
+    _bucket_name_quarantine_yahoo_solitaire = (
+        settings.widgets.providers.framed.bucket_name_quarantine_yahoo_solitaire
+    )
     _cdn_host_kayak_travel = settings.widgets.providers.framed.cdn_hostname_kayak_travel
     _cdn_host_wrexhamafc = settings.widgets.providers.framed.cdn_hostname_wrexhamafc
     _cdn_host_yahoo_horoscope = settings.widgets.providers.framed.cdn_hostname_yahoo_horoscope
@@ -27,6 +33,7 @@ def build_manifest() -> list[FramedWidgetGCS]:
         widgets.append(
             FramedWidgetGCS(
                 bucket_name=_bucket_name_kayak_travel,
+                quarantine_bucket_name="",
                 cdn_host=_cdn_host_kayak_travel,
                 enabled=True,
                 id="travel",
@@ -38,6 +45,7 @@ def build_manifest() -> list[FramedWidgetGCS]:
         widgets.append(
             FramedWidgetGCS(
                 bucket_name=_bucket_name_wrexhamafc,
+                quarantine_bucket_name="",
                 cdn_host=_cdn_host_wrexhamafc,
                 enabled=True,
                 id="wrexhamAFC",
@@ -49,6 +57,7 @@ def build_manifest() -> list[FramedWidgetGCS]:
         widgets.append(
             FramedWidgetGCS(
                 bucket_name=_bucket_name_yahoo_horoscope,
+                quarantine_bucket_name=_bucket_name_quarantine_yahoo_horoscope,
                 cdn_host=_cdn_host_yahoo_horoscope,
                 enabled=True,
                 id="horoscopes",
@@ -60,6 +69,7 @@ def build_manifest() -> list[FramedWidgetGCS]:
         widgets.append(
             FramedWidgetGCS(
                 bucket_name=_bucket_name_yahoo_solitaire,
+                quarantine_bucket_name=_bucket_name_quarantine_yahoo_solitaire,
                 cdn_host=_cdn_host_yahoo_solitaire,
                 enabled=True,
                 id="solitaire",

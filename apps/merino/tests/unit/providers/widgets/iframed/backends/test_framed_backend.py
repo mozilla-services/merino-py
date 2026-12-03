@@ -27,6 +27,7 @@ from merino.providers.widgets.iframed.backends.protocol import (
 WIDGET_MANIFEST = [
     FramedWidgetGCS(
         bucket_name="test bucket 1",
+        quarantine_bucket_name="test quarantine bucket 1",
         cdn_host="https://test-bucket-1",
         enabled=True,
         id="test1",
@@ -34,6 +35,7 @@ WIDGET_MANIFEST = [
     ),
     FramedWidgetGCS(
         bucket_name="test bucket 2",
+        quarantine_bucket_name="",
         cdn_host="https://test-bucket-2",
         enabled=True,
         id="test2",
