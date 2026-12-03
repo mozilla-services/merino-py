@@ -26,6 +26,9 @@ on:
       docs:
         description: Whether documentation was built and uploaded
         value: ${{ jobs.ci.outputs.docs }}
+      framed_widgets_promoter:
+        description: Whether a framed widgets promoter image was built and uploaded
+        value: ${{ jobs.ci.outputs.framed_widgets_promoter }}
 
 permissions:
   contents: read
@@ -43,6 +46,7 @@ jobs:
       hook_eye: ${{ steps.images.outputs.hook_eye }}
       load_tests: ${{ steps.images.outputs.load_tests }}
       docs: ${{ steps.docs.outputs.built }}
+      framed_widgets_promoter: ${{ steps.images.outputs.framed_widgets_promoter }}
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/weave
@@ -79,6 +83,7 @@ jobs:
           targets=(':#quality' :test merino:diff-coverage load-tests:validate docs:build)
           if [[ "$BUILD_IMAGES" == true ]]; then
             targets+=(:docker-build)
+            targets+=(merino:docker-build-framed-widgets-promoter)
           fi
           moon ci "${targets[@]}" --downstream none
       - name: Summarize Moon tasks
@@ -115,6 +120,7 @@ jobs:
         run: |
           for entry in 'merino app:build merino' 'fleece app-fleece:build merino-fleece' \
             'embroidery app-embroidery:build merino-embroidery' \
+            'framed_widgets_promoter merino-framed-widgets-promoter:build merino-framed-widgets-promoter' \
             'hook_eye app-hook-eye:build merino-hook-eye' \
             'load_tests merino-locust:build locust-image'; do
             read -r project image artifact <<< "$entry"
@@ -152,6 +158,13 @@ jobs:
         with:
           name: merino-hook-eye
           path: workspace/images/merino-hook-eye/image.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: steps.images.outputs.framed_widgets_promoter == 'true'
+        with:
+          name: merino-framed-widgets-promoter
+          path: workspace/images/merino-framed-widgets-promoter/image.tar.gz
           compression-level: 0
           if-no-files-found: error
       - uses: actions/upload-artifact@v6

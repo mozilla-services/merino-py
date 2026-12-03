@@ -22,6 +22,23 @@ tasks:
     inputs:
       - /dev/**/*
 
+  docker-build-framed-widgets-promoter:
+    # inherit command/inputs/tags/options from .moon/tasks/docker.yml
+    extends: docker-build
+    args:
+      - build
+      - --file
+      - $projectSource/Dockerfile
+      - --target
+      - framed_widgets_promoter
+      - --tag
+      - merino-framed-widgets-promoter:build
+      - .
+    inputs:
+      - /dev/**/*
+    options:
+      mergeArgs: replace
+
   lint:
     args:
       - apps/merino/merino

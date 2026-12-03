@@ -22,6 +22,7 @@ from merino.jobs.wikipedia_indexer import indexer_cmd
 from merino.jobs.wikipedia_offline_uploader import wiki_offline_uploader_cmd
 from merino.jobs.picture_of_the_day import cli as picture_of_the_day_upload_cmd
 from merino.jobs.widgets.wrexham import cli as wrexham_cmd
+from merino.jobs.widgets.promoter import cli as framed_widgets_promoter_cmd
 
 # Include your new jobs module here.
 
@@ -72,6 +73,9 @@ cli.add_typer(picture_of_the_day_upload_cmd, no_args_is_help=True)
 
 # Add the Wrexham widget data ingestion subcommand
 cli.add_typer(wrexham_cmd, no_args_is_help=True)
+
+# Add the Framed Widget promoter subcommand
+cli.add_typer(framed_widgets_promoter_cmd, no_args_is_help=True)
 
 
 @cli.callback()
