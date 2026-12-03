@@ -147,6 +147,10 @@ class FramedWidgetsBackend:
         # and one more "blob" for good measure.
         return {blob for blob in blobs if blob.endswith("/")}
 
+    async def promote_widget(self, quarantine_bucket_name: str) -> bool:  # pragma no cover
+        """Promote the widget from the quarantine bucket to public bucket on success."""
+        return False
+
     @staticmethod
     def get_highest_semver(releases: set[str]) -> str | None:
         """Filter a set of strings to only those matching a semver naming convention and return the highest version."""
