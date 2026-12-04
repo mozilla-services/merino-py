@@ -57,3 +57,49 @@ tasks:
       - --cov=merino_hook_eye
     env:
       MERINO_HOOK_EYE_ENV: testing
+
+  # Local servers. They run until stopped, so they don't cache or run in CI.
+  dev:
+    description: Run Hook-eye locally against the follower from `moon run workspace:services-up-ccr`
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - fastapi
+      - dev
+      - apps/hook-eye/merino_hook_eye/main.py
+      - --port
+      - "8002"
+    toolchains: system
+    options: &local-server
+      cache: false
+      persistent: true
+      runInCI: false
+
+  dev-otel:
+    description: Run Hook-eye locally with OpenTelemetry auto-instrumentation, as the k8s operator does
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - opentelemetry-instrument
+      - fastapi
+      - run
+      - apps/hook-eye/merino_hook_eye/main.py
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8002"
+    env:
+      OTEL_SERVICE_NAME: merino-hook-eye
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_METRIC_EXPORT_INTERVAL: "15000"
+    toolchains: system
+    options: *local-server

@@ -189,3 +189,83 @@ tasks:
       # The comparison ref can move without changing project files.
       cache: false
       runFromWorkspaceRoot: true
+
+  # Local servers. They run until stopped, so they don't cache or run in CI. Shell variables reach
+  # them, e.g. `MERINO_ENV=production moon run merino:dev`.
+  dev:
+    description: Run Merino locally and reload on Python changes
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - fastapi
+      - dev
+      - apps/merino/merino/main.py
+      - --reload
+    toolchains: system
+    options: &local-server
+      cache: false
+      persistent: true
+      runInCI: false
+
+  dev-otel:
+    description: Run Merino locally with OpenTelemetry auto-instrumentation, as the k8s operator does
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - opentelemetry-instrument
+      - fastapi
+      - run
+      - apps/merino/merino/main.py
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    env:
+      OTEL_SERVICE_NAME: merino
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+    toolchains: system
+    options: *local-server
+
+  start:
+    description: Run Merino locally without reloading
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - fastapi
+      - run
+      - apps/merino/merino/main.py
+    toolchains: system
+    options: *local-server
+
+  profile:
+    description: Run Merino locally under the Scalene profiler
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - python
+      - -m
+      - scalene
+      - apps/merino/merino/main.py
+    env:
+      # MozLog at INFO keeps log output from drowning the profile.
+      MERINO_LOGGING__FORMAT: mozlog
+      MERINO_LOGGING__LEVEL: INFO
+    toolchains: system
+    options: *local-server
