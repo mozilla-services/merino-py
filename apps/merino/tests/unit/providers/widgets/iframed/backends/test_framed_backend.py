@@ -326,6 +326,61 @@ class TestGetLatestSemverFromGcs:
             mock_get_folders.assert_awaited_once()
 
 
+class TestGetLatestSemverFromQuarantineBuckets:
+    """Test the get_latest_semver_from_quarantine_buckets function."""
+
+    @pytest.mark.asyncio
+    async def test_returns_latest_semver_for_widgets_with_quarantine_bucket(
+        self, backend: FramedWidgetsBackend
+    ) -> None:
+        """Verify only widgets with a quarantine bucket are looked up and returned."""
+        backend.widgets_manifest = WIDGET_MANIFEST
+
+        with patch.object(
+            backend, "_get_latest_semver_from_gcs", new=AsyncMock()
+        ) as mock_get_semver:
+            mock_get_semver.return_value = "1.6.2"
+
+            result = await backend.get_latest_semver_from_quarantine_buckets()
+
+        # test2 has no quarantine bucket, so it is skipped
+        assert result == {"test1": "1.6.2"}
+        mock_get_semver.assert_awaited_once_with(bucket_name="test quarantine bucket 1")
+
+    @pytest.mark.asyncio
+    async def test_logs_to_sentry_and_returns_none_when_lookup_fails(
+        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture, filter_caplog: Any
+    ) -> None:
+        """Verify a failed lookup is logged, sent to Sentry, and maps the widget to None."""
+        backend.widgets_manifest = WIDGET_MANIFEST
+        caplog.set_level(logging.ERROR)
+        error = ValueError("No release folders found.")
+
+        with (
+            patch.object(
+                backend, "_get_latest_semver_from_gcs", new=AsyncMock()
+            ) as mock_get_semver,
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_exception"
+            ) as mock_capture_exception,
+        ):
+            mock_get_semver.side_effect = error
+
+            result = await backend.get_latest_semver_from_quarantine_buckets()
+
+        assert result == {"test1": None}
+        mock_capture_exception.assert_called_once_with(error)
+
+        error_records = filter_caplog(
+            caplog.records,
+            "merino.providers.widgets.iframed.backends.framed",
+        )
+
+        assert len(error_records) == 1
+        assert error_records[0].message == "Error retrieving latest semver from quarantine bucket"
+        assert error_records[0].__dict__["id"] == "test1"
+
+
 class TestBuildPublicUrl:
     """Test the static build_public_url helper."""
 

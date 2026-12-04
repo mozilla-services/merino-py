@@ -4,6 +4,7 @@ import aiodogstatsd
 import asyncio
 import logging
 import semver
+import sentry_sdk
 
 from pydantic import HttpUrl
 
@@ -174,6 +175,34 @@ class FramedWidgetsBackend:
         blobs = await bucket.list_blobs(prefix=f"{semver}/")
 
         return len(blobs) > 0
+
+    async def get_latest_semver_from_quarantine_buckets(self) -> dict[str, str | None]:
+        """Return the highest semver release in each widget's quarantine bucket, keyed by widget id.
+
+        Widgets without a quarantine bucket (e.g. travel and wrexhamAFC) are skipped for now.
+        Widgets whose lookup fails are logged to Sentry and map to None.
+        """
+        result: dict[str, str | None] = {}
+
+        for widget in self.widgets_manifest:
+            # skip the widgets with no or empty string as quarantine bucket name.
+            if not widget.quarantine_bucket_name:
+                continue
+
+            try:
+                # get the latest semver for widgets with a quarantine bucket.
+                result[widget.id] = await self._get_latest_semver_from_gcs(
+                    bucket_name=widget.quarantine_bucket_name
+                )
+            except Exception as ex:
+                logger.error(
+                    "Error retrieving latest semver from quarantine bucket",
+                    extra={"id": widget.id, "bucket": widget.quarantine_bucket_name},
+                )
+                sentry_sdk.capture_exception(ex)
+                result[widget.id] = None
+
+        return result
 
     @staticmethod
     def get_highest_semver(releases: set[str]) -> str | None:

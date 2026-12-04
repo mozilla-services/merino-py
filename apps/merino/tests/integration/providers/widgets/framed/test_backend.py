@@ -10,7 +10,7 @@ from pydantic import HttpUrl
 
 from gcloud.aio.storage import Storage
 from google.cloud.storage import Bucket, Client
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from typing import Generator
 
 from merino.providers.widgets.iframed.backends.framed import FramedWidgetsBackend
@@ -179,6 +179,55 @@ class TestGetBucketFolders:
         # make sure each expected folder was found
         for folder in folders:
             assert folder.strip("/") in expected_folders
+
+
+class TestGetLatestSemverFromQuarantineBuckets:
+    """Tests against the get_latest_semver_from_quarantine_buckets function."""
+
+    @pytest.mark.asyncio
+    async def test_returns_latest_semver_from_quarantine_bucket(
+        self, backend: FramedWidgetsBackend
+    ) -> None:
+        """Verify the highest semver is returned for widgets with a quarantine bucket."""
+        backend.widgets_manifest.append(
+            FramedWidgetGCS(
+                bucket_name="public-bucket",
+                quarantine_bucket_name=BUCKET_NAME,
+                cdn_host="quarantined.example.com",
+                enabled=True,
+                id="test-quarantine",
+                vendor="yahoo",
+            )
+        )
+
+        result = await backend.get_latest_semver_from_quarantine_buckets()
+
+        # the "test" widget has no quarantine bucket, so it is skipped
+        assert result == {"test-quarantine": "1.4.0"}
+
+    @pytest.mark.asyncio
+    async def test_returns_none_and_logs_to_sentry_when_bucket_lookup_fails(
+        self, backend: FramedWidgetsBackend
+    ) -> None:
+        """Verify a missing quarantine bucket maps to None and is reported to Sentry."""
+        backend.widgets_manifest.append(
+            FramedWidgetGCS(
+                bucket_name="public-bucket",
+                quarantine_bucket_name="does-not-exist",
+                cdn_host="missing.example.com",
+                enabled=True,
+                id="test-quarantine",
+                vendor="yahoo",
+            )
+        )
+
+        with patch(
+            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_exception"
+        ) as mock_capture_exception:
+            result = await backend.get_latest_semver_from_quarantine_buckets()
+
+        assert result == {"test-quarantine": None}
+        mock_capture_exception.assert_called_once()
 
 
 class TestReleaseExistsInBucket:
