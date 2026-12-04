@@ -161,8 +161,8 @@ pattern `--follower-sync-timeout`.
 
 ### Testing locally
 
-`make docker-compose-up-ccr` starts a local leader (`es01`, port 9200) and follower (`es02`,
-port 9201) with a matching auto-follow pattern. See
+`moon run workspace:services-up-ccr` starts a local leader (`es01`, port 9200) and follower
+(`es02`, port 9201) with a matching auto-follow pattern. See
 [Elasticsearch in Dependencies](../../dev/dependencies.md#elasticsearch), which also
 covers the 30-day trial license that CCR requires locally.
 

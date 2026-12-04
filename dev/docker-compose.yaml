@@ -123,7 +123,7 @@ services:
     restart: "no"
 
   # Optional cross-cluster replication follower of es01, enabled with `--profile ccr`
-  # (see `make docker-compose-up-ccr`). es-ccr-setup auto-follows new `*wiki-*` indices.
+  # (see `moon run workspace:services-up-ccr`). es-ccr-setup auto-follows new `*wiki-*` indices.
   es02:
     profiles: ["ccr"]
     build:

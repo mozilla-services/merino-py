@@ -46,11 +46,11 @@ These are the settings sources, with later sources overriding earlier ones.
   or request access to the cloudops infra repo.
 
 - You can set these environment variables in your setup by modifying the `.toml` files.
-  Conversely, when using `make`, you can prefix `make run` with overrides to the
-  desired environment variables using CLI flags.
+  Conversely, when using moon, you can prefix `moon run merino:start` or `moon run merino:dev`
+  with overrides to the desired environment variables.
 
   Example:
-  `MERINO_ENV=production MERINO_LOGGING__FORMAT=pretty make dev`
+  `MERINO_ENV=production MERINO_LOGGING__FORMAT=pretty moon run merino:dev`
 
 - `env` (`MERINO_ENV`) - Only settable from environment variables.
   Controls which environment configuration is loaded, as described above.

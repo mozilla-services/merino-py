@@ -10,21 +10,25 @@ This project is structured as a monorepo via uv workspaces with three member pac
 ## Commands
 
 ```bash
-make install              # Install deps (uv sync --all-groups)
-make dev                  # FastAPI dev server with hot-reload
+moon run workspace:install            # Install deps (uv sync --frozen --all-groups --all-packages)
+moon run merino:dev                   # FastAPI dev server with hot-reload (merino:start without)
 moon run :test merino:diff-coverage   # All tests + 95% combined and changed-line coverage
 moon run :test                        # Unit + integration tests for every project (needs Docker; 95% Merino coverage enforced)
 moon run :unit-test                   # Unit tests only for every project
+moon run merino:unit-test -- -k kw    # Arguments after `--` go to pytest
 moon run merino:integration-test      # Integration tests (needs Docker)
 moon run ':#quality'                  # ruff + bandit + mypy + OpenAPI schema check
 moon run merino:openapi-export        # Regenerate the committed OpenAPI schema
-make format               # Auto-format with ruff
-make docker-compose-up    # Start local services (Redis, fake-GCS)
+moon run :format                      # Apply ruff fixes and formatting (rustfmt for Rust projects)
+moon run workspace:services-up        # Start local services (Redis, Elasticsearch, fake-GCS, ...)
+moon run workspace:services-down      # Stop them (`-- -v` also deletes their data)
+moon run merino:jobs -- --help        # Run a job, e.g. `-- wikipedia-indexer index`
+moon project merino                   # List a project's tasks
 ```
 
-Run tests manually: `MERINO_ENV=testing uv run pytest apps/merino/tests/unit/`
+There is no Makefile: every command is a moon task, or a plain `uv`/`cargo`/`docker` command.
 
-Run jobs: `uv run merino-jobs --help` (e.g. `uv run merino-jobs wikipedia-indexer index`)
+Run tests without moon: `MERINO_ENV=testing uv run pytest apps/merino/tests/unit/`
 
 ## Critical Gotchas
 

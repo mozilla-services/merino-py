@@ -31,9 +31,8 @@ recipes, and example queries.
 Run these from the repository root.
 
 ```sh
-make install                  # once
-make docker-compose-up-ccr    # leader (:9200), follower (:9201), OpenTelemetry stack
-make dev-hook-eye             # scrape the follower every 15s and log each scrape
+moon run workspace:services-up-ccr   # leader (:9200), follower (:9201), OpenTelemetry stack
+moon run hook-eye:dev                # installs dependencies, then scrapes the follower every 15s
 curl -i localhost:8002/__heartbeat__
 ```
 
@@ -46,7 +45,7 @@ curl "http://localhost:9201/_ccr/stats?pretty"   # the follower has picked it up
 ```
 
 To export metrics to the local collector instead (Prometheus at <http://localhost:9090>,
-Grafana at <http://localhost:3000>), run `make dev-hook-eye-otel`. Without it, the
+Grafana at <http://localhost:3000>), run `moon run hook-eye:dev-otel`. Without it, the
 OpenTelemetry instruments are no-ops.
 
 Point at a different follower with `MERINO_HOOK_EYE_CCR_FOLLOWER__URL` and

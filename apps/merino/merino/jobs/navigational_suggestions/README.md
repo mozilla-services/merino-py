@@ -17,30 +17,31 @@ The fastest way to run the job locally:
 docker info
 
 # Run the job with default settings (20 domains)
-make nav-suggestions
+moon run merino:nav-suggestions
 ```
 
-The Makefile target automatically:
-- Starts the fake-gcs-server Docker container
+The moon task:
+- Starts the fake-gcs-server Docker container and waits until it is healthy
 - Processes domains from `enrichments/custom_domains.py`
 - Saves results to `./local_data/`
-- Stops the container when finished
+
+The container keeps running afterwards; `moon run workspace:services-down` stops it.
 
 **View results:**
 ```bash
 cat ./local_data/top_picks_latest.json
 ```
 
-**Customize the run:**
+**Customize the run** (options after `--` override the task's defaults):
 ```bash
 # Process more domains
-make nav-suggestions SAMPLE_SIZE=50
+moon run merino:nav-suggestions -- --sample-size=50
 
 # Enable system monitoring
-make nav-suggestions ENABLE_MONITORING=true
+moon run merino:nav-suggestions -- --monitor
 
 # Use custom output directory
-make nav-suggestions METRICS_DIR=./my_output
+moon run merino:nav-suggestions -- --metrics-dir=./my_output
 ```
 
 ### Running in Production Mode
@@ -541,27 +542,29 @@ merino-jobs navigational-suggestions prepare-domain-metadata \
 
 **Requirements:**
 1. Docker must be running
-2. GCS emulator will be started automatically (or start manually with `make docker-compose-up`)
+2. GCS emulator will be started automatically (or start manually with
+   `moon run workspace:services-up -- fake-gcs`)
 
-**Invocation (Recommended - uses Makefile):**
+**Invocation (Recommended - uses the moon task):**
 ```bash
 # Run with defaults (20 domains)
-make nav-suggestions
+moon run merino:nav-suggestions
 
 # Run with custom sample size
-make nav-suggestions SAMPLE_SIZE=50
+moon run merino:nav-suggestions -- --sample-size=50
 
 # Run with monitoring enabled
-make nav-suggestions SAMPLE_SIZE=50 ENABLE_MONITORING=true
+moon run merino:nav-suggestions -- --sample-size=50 --monitor
 
 # Run with custom output directory
-make nav-suggestions METRICS_DIR=./my_data
+moon run merino:nav-suggestions -- --metrics-dir=./my_data
 ```
 
-The Makefile target handles:
-- Starting the fake-gcs-server Docker container
+The moon task handles:
+- Starting the fake-gcs-server Docker container and waiting until it is healthy
 - Running the job
-- Stopping the container when finished
+
+It leaves the container running; stop it with `moon run workspace:services-down`.
 
 **Manual Invocation:**
 ```bash
@@ -608,11 +611,8 @@ docker compose -f dev/docker-compose.yaml down fake-gcs
 - `--sample-size`: Domains to process in local mode (default: 20)
 - `--metrics-dir`: Local metrics output directory (default: `./local_data`)
 
-**Makefile Variables (for `make nav-suggestions`):**
-- `SAMPLE_SIZE`: Number of domains to process (default: 20)
-- `METRICS_DIR`: Output directory (default: `./local_data`)
-- `ENABLE_MONITORING`: Enable monitoring (default: false)
-- `NAV_OPTS`: Additional CLI options to pass through
+**`moon run merino:nav-suggestions`** passes `--local --sample-size=20 --metrics-dir=./local_data`.
+Options after `--` are appended, and a repeated option takes its last value.
 
 ## Key Constants
 

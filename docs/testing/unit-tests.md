@@ -15,7 +15,8 @@ using the same organizational structure as the source code of the merino service
 Type aliases dedicated for test should be stored in the `types.py` module.
 The `conftest.py` modules contain common utilities in fixtures.
 
-For a breakdown of fixtures in use per test, use: `make unit-test-fixtures`
+For a breakdown of fixtures in use per test, use:
+`moon run merino:unit-test -- --fixtures-per-test`
 
 ## Fixtures
 

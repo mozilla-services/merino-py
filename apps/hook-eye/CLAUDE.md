@@ -29,7 +29,7 @@ Each check lives in its own subpackage with its own cron job; the CCR check is i
   - `metrics.py`: the CCR instruments, whose callbacks read the latest snapshot.
 
 OpenTelemetry is configured by the Kubernetes operator in deployed environments and by
-`make dev-hook-eye-otel` locally; the code only uses the API.
+`moon run hook-eye:dev-otel` locally; the code only uses the API.
 
 ## Testing
 
