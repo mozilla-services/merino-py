@@ -27,6 +27,7 @@ members = [
   "apps/fleece",
   "apps/hook-eye",
   "packages/merino-common",
+  "packages/merino-ext",
   "tools/load-tests",
 ]
 
