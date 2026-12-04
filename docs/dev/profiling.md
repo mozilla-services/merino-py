@@ -16,7 +16,7 @@ To start the profiling, you can run the following to start Merino with
 Scalene:
 
 ```sh
-$ make profile
+$ moon run merino:profile
 
 # or you can run it directly
 

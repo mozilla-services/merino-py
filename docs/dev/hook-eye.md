@@ -114,8 +114,8 @@ OpenTelemetry Collector into Prometheus and Grafana, using the services in
 | `prometheus`     | 9090 | Scrapes the collector every 5 seconds                 |
 | `grafana`        | 3000 | Prometheus datasource preprovisioned, anonymous admin |
 
-You need Docker running and dependencies installed (`make install`). Run everything from the
-repository root. The steps use this shorthand for the Compose command:
+You need Docker running and dependencies installed (`moon run workspace:install`; the hook-eye
+tasks also run it first). Run everything from the repository root. The steps use this shorthand for the Compose command:
 
 ```sh
 dc() { docker compose --env-file dev/.env -f dev/docker-compose.yaml --profile ccr "$@"; }
@@ -124,7 +124,7 @@ dc() { docker compose --env-file dev/.env -f dev/docker-compose.yaml --profile c
 #### 1. Start the clusters and the OpenTelemetry stack
 
 ```sh
-make docker-compose-up-ccr
+moon run workspace:services-up-ccr
 ```
 
 This starts every local service. To start only what this test needs (Tempo comes along as a
@@ -168,7 +168,7 @@ curl -s "http://localhost:9201/_ccr/stats?pretty"
 #### 3. Run hook-eye with metrics export
 
 ```sh
-make dev-hook-eye-otel
+moon run hook-eye:dev-otel
 ```
 
 `opentelemetry-instrument` stands in for the Kubernetes operator: it configures the SDK and
@@ -260,11 +260,11 @@ so build panels in Explore.
 #### 7. Clean up
 
 ```sh
-make docker-compose-down     # keeps the volumes, and the trial license with them
-make docker-compose-down-v   # also deletes the data, which allows a fresh trial
+moon run workspace:services-down         # keeps the volumes, and the trial license with them
+moon run workspace:services-down -- -v   # also deletes the data, which allows a fresh trial
 ```
 
-To run hook-eye without the collector, `make dev-hook-eye` skips `opentelemetry-instrument`.
+To run hook-eye without the collector, `moon run hook-eye:dev` skips `opentelemetry-instrument`.
 Every instrument is then a no-op, but the scrape logs still show it working.
 
 ## Adding a check

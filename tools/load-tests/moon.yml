@@ -79,3 +79,28 @@ tasks:
     toolchains: system
     options:
       runFromWorkspaceRoot: true
+
+  # Local Locust run against the stage endpoint, defined in docker-compose.yml.
+  start:
+    description: Build the Locust image and run one master and one worker; UI at localhost:8089
+    script: >-
+      docker compose --file tools/load-tests/docker-compose.yml --project-name merino-py-load-tests
+      build locust_master &&
+      docker compose --file tools/load-tests/docker-compose.yml --project-name merino-py-load-tests
+      up --force-recreate --no-build --scale locust_worker=1
+    toolchains: system
+    options:
+      cache: false
+      persistent: true
+      runInCI: false
+
+  clean:
+    description: Remove the containers, network and image from `moon run load-tests:start`
+    script: >-
+      docker compose --file tools/load-tests/docker-compose.yml --project-name merino-py-load-tests
+      down &&
+      docker rmi locust
+    toolchains: system
+    options:
+      cache: false
+      runInCI: false

@@ -112,7 +112,7 @@ tasks:
       - /dev/GeoLite2-City-Test.mmdb
 
   test:
-    # Like the former `make test`, report combined coverage after both suites and enforce the gate.
+    # Report combined coverage after both suites and enforce the gate.
     deps:
       - coverage
 
@@ -193,3 +193,146 @@ tasks:
       # The comparison ref can move without changing project files.
       cache: false
       runFromWorkspaceRoot: true
+
+  # Local servers. They run until stopped, so they don't cache or run in CI. Shell variables reach
+  # them, e.g. `MERINO_ENV=production moon run merino:dev`.
+  dev:
+    description: Run Merino locally and reload on Python changes
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - fastapi
+      - dev
+      - apps/merino/merino/main.py
+      - --reload
+    toolchains: system
+    options: &local-server
+      cache: false
+      persistent: true
+      runInCI: false
+
+  dev-otel:
+    description: Run Merino locally with OpenTelemetry auto-instrumentation, as the k8s operator does
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - opentelemetry-instrument
+      - fastapi
+      - run
+      - apps/merino/merino/main.py
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    env:
+      OTEL_SERVICE_NAME: merino
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+    toolchains: system
+    options: *local-server
+
+  start:
+    description: Run Merino locally without reloading
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - fastapi
+      - run
+      - apps/merino/merino/main.py
+    toolchains: system
+    options: *local-server
+
+  profile:
+    description: Run Merino locally under the Scalene profiler
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - python
+      - -m
+      - scalene
+      - apps/merino/merino/main.py
+    env:
+      # MozLog at INFO keeps log output from drowning the profile.
+      MERINO_LOGGING__FORMAT: mozlog
+      MERINO_LOGGING__LEVEL: INFO
+    toolchains: system
+    options: *local-server
+
+  # Jobs and tools. Arguments after `--` are appended to the command.
+  jobs:
+    description: Run a Merino job, e.g. `moon run merino:jobs -- wikipedia-indexer index`
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - merino-jobs
+    toolchains: system
+    options: &local-command
+      cache: false
+      runInCI: false
+
+  nav-suggestions:
+    description: Run the navigational suggestions job locally against the fake-GCS emulator
+    deps:
+      - workspace:install
+      - target: workspace:services-up
+        args:
+          - --wait
+          - fake-gcs
+    # Defaults of the former make target. Later options win, so
+    # `-- --sample-size=50 --monitor` overrides them.
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - merino-jobs
+      - navigational-suggestions
+      - prepare-domain-metadata
+      - --local
+      - --sample-size=20
+      - --metrics-dir=./local_data
+    toolchains: system
+    options: *local-command
+
+  health-check:
+    description: Send test queries to a deployed Merino, e.g. `moon run merino:health-check -- prod`
+    command: ./scripts/quic.sh
+    toolchains: system
+    options: *local-command
+
+  docker-build-jobs:
+    description: Build the job runner image, merino-jobs:build
+    extends: docker-build
+    args:
+      - build
+      - --file
+      - $projectSource/Dockerfile
+      - --target
+      - job_runner
+      - --tag
+      - merino-jobs:build
+      - .
+    inputs:
+      - /dev/**/*
+    options:
+      mergeArgs: replace

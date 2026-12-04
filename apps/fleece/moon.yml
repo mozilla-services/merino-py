@@ -57,3 +57,71 @@ tasks:
       - --cov=merino_fleece
     env:
       MERINO_FLEECE_ENV: testing
+
+  # Local servers. They run until stopped, so they don't cache or run in CI.
+  dev:
+    description: Run Fleece locally (no reload)
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - opentelemetry-instrument
+      - fastapi
+      - run
+      - apps/fleece/merino_fleece/main.py
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8001"
+    toolchains: system
+    options: &local-server
+      cache: false
+      persistent: true
+      runInCI: false
+
+  dev-otel:
+    description: Run Fleece locally, exporting OpenTelemetry data as the k8s operator does
+    extends: dev
+    env:
+      OTEL_SERVICE_NAME: merino
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+
+  worker:
+    description: Run the Fleece sanitize worker locally against the Pub/Sub emulator (no reload)
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - python
+      - apps/fleece/merino_fleece/sanitize/worker/main.py
+    env:
+      PUBSUB_EMULATOR_HOST: localhost:8085
+    toolchains: system
+    options: *local-server
+
+  worker-otel:
+    description: Run the Fleece worker locally with OpenTelemetry auto-instrumentation
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - opentelemetry-instrument
+      - python
+      - apps/fleece/merino_fleece/sanitize/worker/main.py
+    env:
+      PUBSUB_EMULATOR_HOST: localhost:8085
+      OTEL_SERVICE_NAME: merino
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+    toolchains: system
+    options: *local-server

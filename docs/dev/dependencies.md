@@ -70,26 +70,27 @@ Notably, this does not run any Merino components that have source
 code in this repository.
 
 ```sh
-# Run this at the Merino's project root
-$ docker compose -f dev/docker-compose.yaml up
+# Start the services in the background
+$ moon run workspace:services-up
 
-# Or run services in deamon mode
-$ docker compose -f dev/docker-compose.yaml up -d
+# Start only some of them
+$ moon run workspace:services-up -- fake-gcs
 
-# Stop it
-$ docker compose -f dev/docker-compose.yaml down
+# Follow their logs
+$ docker compose -f dev/docker-compose.yaml logs -f
 
-# Shortcuts are also provided
-$ make docker-compose-up
-$ make docker-compose-up-daemon
-$ make docker-compose-down
+# Stop them
+$ moon run workspace:services-down
 
 # Also start an Elasticsearch cross-cluster replication follower (see below)
-$ make docker-compose-up-ccr
+$ moon run workspace:services-up-ccr
 
-# Stop it and delete all volumes, including Elasticsearch data
-$ make docker-compose-down-v
+# Stop them and delete all volumes, including Elasticsearch data
+$ moon run workspace:services-down -- -v
 ```
+
+The tasks run `docker compose --env-file dev/.env -f dev/docker-compose.yaml`, and arguments
+after `--` are appended to it. Use that command directly for anything else.
 
 Settings shared by these services, such as the Elastic stack version, ports and
 license type, are in `dev/.env`.
@@ -110,7 +111,7 @@ operations. Make sure you set a environment variable `STORAGE_EMULATOR_HOST=http
 so that Merino's GCS clients can connect to it. For example,
 
 ```sh
-STORAGE_EMULATOR_HOST=http://localhost:4443 make run
+STORAGE_EMULATOR_HOST=http://localhost:4443 moon run merino:start
 ```
 
 Optionally, you can create a GCS bucket and preload data into it. The preloaded
@@ -145,20 +146,20 @@ for example queries.
 #### Trial license
 
 > **Note:** Cross-cluster replication is a paid (Platinum) feature, so the multi-cluster
-> setup (`make docker-compose-up-ccr`) moves **both** `es01` and `es02` onto Elastic's
+> setup (`moon run workspace:services-up-ccr`) moves **both** `es01` and `es02` onto Elastic's
 > 30-day **trial** license. The default setup stays on basic.
 
 The `es-ccr-setup` service starts the trial on each cluster through the
 [start trial API](https://www.elastic.co/guide/en/elasticsearch/reference/current/start-trial.html),
 unless a trial is already active. A cluster can only start a trial once, and the trial
 is stored in the cluster's data volume (`esdata01`, `esdata02`). The 30 days therefore
-count from the first `make docker-compose-up-ccr` on that volume. Running
-`make docker-compose-up-daemon` afterwards leaves `es01` on the trial until it expires.
+count from the first `moon run workspace:services-up-ccr` on that volume. Running
+`moon run workspace:services-up` afterwards leaves `es01` on the trial until it expires.
 
 An expired trial does **not** fall back to the basic license on its own. Reads and
 writes keep working, but Elasticsearch blocks the cluster health, cluster stats, and
 index stats APIs. The `es01` healthcheck uses cluster health, so it fails, and this
-affects the default setup too (`make docker-compose-up-daemon`). The CCR follower also
+affects the default setup too (`moon run workspace:services-up`). The CCR follower also
 stops replicating, and `es-ccr-setup` fails with a message saying the trial was already
 used.
 
@@ -173,8 +174,8 @@ A cluster can't start a second trial, so to use CCR again, wipe the volumes and 
 again:
 
 ```sh
-make docker-compose-down-v   # deletes all local Elasticsearch data
-make docker-compose-up-ccr
+moon run workspace:services-down -- -v   # deletes all local Elasticsearch data
+moon run workspace:services-up-ccr
 ```
 
 #### Cross-cluster replication (CCR)
@@ -184,7 +185,7 @@ replicate its indices through CCR auto-follow. To emulate this locally, start th
 services with the `ccr` Compose profile:
 
 ```sh
-$ make docker-compose-up-ccr
+$ moon run workspace:services-up-ccr
 # equivalent to
 $ docker compose --env-file dev/.env -f dev/docker-compose.yaml --profile ccr up -d
 ```
@@ -209,7 +210,7 @@ curl "http://localhost:9201/_ccr/stats?pretty"
 curl "http://localhost:9201/_cat/indices?v"
 ```
 
-`make docker-compose-down` and `make docker-compose-down-v` also stop the `ccr`
+`moon run workspace:services-down` and `moon run workspace:services-down -- -v` also stop the `ccr`
 profile services. See
 [Cross-cluster replication](../operations/jobs/dynamic-wiki-indexer.md#cross-cluster-replication)
 for how the indexer handles followers.

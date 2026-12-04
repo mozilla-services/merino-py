@@ -24,17 +24,45 @@ Each breaker can be defined as follows:
     or an async function, i.e. the integration point, as a new circuit breaker. Make sure
     you specify `name` in the constructor, this will be the ID of this breaker which can
     be used for monitoring later.
+  - For an async integration point, attach the breaker with `guarded_by(breaker)` rather than
+    `@breaker`, so the decorated function keeps its type.
+
+Keep this module's imports to settings, exceptions and other leaf modules, so any feature can
+import it first in any runtime mode. Don't import from `merino.providers.suggest` at runtime:
+that package loads every suggest provider on import, and those providers import this module,
+so the import becomes circular.
 """
+
+from collections.abc import Callable, Coroutine
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
 
 from circuitbreaker import CircuitBreaker
 
 from merino.configs import settings
-from merino.exceptions import BackendError
-from merino.providers.suggest.flightaware.backends.errors import FlightawareError
-from merino.providers.suggest.weather.backends.accuweather.errors import (
-    AccuweatherError,
-)
-from merino.providers.suggest.base import BaseSuggestion
+from merino.exceptions import BackendError, CacheAdapterError
+
+if TYPE_CHECKING:
+    from merino.providers.suggest.base import BaseSuggestion
+
+P = ParamSpec("P")  # Parameters of the decorated function
+R = TypeVar("R")  # Return type of the decorated function
+
+
+def guarded_by(
+    breaker: CircuitBreaker,
+) -> Callable[[Callable[P, Coroutine[Any, Any, R]]], Callable[P, Coroutine[Any, Any, R]]]:
+    """Return a decorator that puts an async function behind `breaker`.
+
+    Use this instead of `@breaker` directly: `circuitbreaker` has no type hints, so editors
+    can't tell the decorated function is still async. This keeps its signature and return type.
+    """
+
+    def decorate(
+        function: Callable[P, Coroutine[Any, Any, R]],
+    ) -> Callable[P, Coroutine[Any, Any, R]]:
+        return cast(Callable[P, Coroutine[Any, Any, R]], breaker(function))
+
+    return decorate
 
 
 async def _suggest_provider_fallback_fn(*args, **kwargs) -> list[BaseSuggestion]:
@@ -54,9 +82,9 @@ class WeatherCircuitBreaker(CircuitBreaker):
 
     FAILURE_THRESHOLD = settings.providers.accuweather.circuit_breaker_failure_threshold
     RECOVERY_TIMEOUT = settings.providers.accuweather.circuit_breaker_recover_timeout_sec
-    # This breaker only cares about these two errors, which would cover both Redis errors
-    # and AccuWeather API errors.
-    EXPECTED_EXCEPTION = (AccuweatherError, BackendError)
+    # Covers both Redis errors and AccuWeather API errors (`AccuweatherError` subclasses
+    # `BackendError`).
+    EXPECTED_EXCEPTION = BackendError
     # When the breaker is open, use this to simply return an empty suggestion list to the caller.
     FALLBACK_FUNCTION = _suggest_provider_fallback_fn
 
@@ -66,9 +94,9 @@ class FlightawareCircuitBreaker(CircuitBreaker):
 
     FAILURE_THRESHOLD = settings.providers.flightaware.circuit_breaker_failure_threshold
     RECOVERY_TIMEOUT = settings.providers.flightaware.circuit_breaker_recover_timeout_sec
-    # This breaker only cares about these two errors, which would cover both Redis errors
-    # and AeroAPI errors.
-    EXPECTED_EXCEPTION = (FlightawareError, BackendError)
+    # Covers both Redis errors and AeroAPI errors (`FlightawareError` subclasses
+    # `BackendError`).
+    EXPECTED_EXCEPTION = BackendError
     # When the breaker is open, use this to simply return an empty suggestion list to the caller.
     FALLBACK_FUNCTION = _suggest_provider_fallback_fn
 
@@ -106,3 +134,14 @@ class SportsCircuitBreaker(CircuitBreaker):
     EXPECTED_EXCEPTION = BackendError
     # When the breaker is open, use this to simply return an empty suggestion list to the caller.
     FALLBACK_FUNCTION = _suggest_provider_fallback_fn
+
+
+class WrexhamCircuitBreaker(CircuitBreaker):
+    """Circuit breaker for the Wrexham widget's Redis reads."""
+
+    FAILURE_THRESHOLD = settings.widgets.providers.wrexham.circuit_breaker_failure_threshold
+    RECOVERY_TIMEOUT = settings.widgets.providers.wrexham.circuit_breaker_recover_timeout_sec
+    # Only Redis errors trip it. Missing data (e.g. the job hasn't written yet) doesn't.
+    EXPECTED_EXCEPTION = CacheAdapterError
+    # No fallback: while it's open, calls raise `CircuitBreakerError`, which the provider turns
+    # into a 503.

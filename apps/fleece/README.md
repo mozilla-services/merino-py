@@ -32,8 +32,8 @@ From the repo root:
 ```bash
 # Set up service dependencies (note: these are all merino dependencies,
 # not just fleece)
-make docker-compose-up-daemon
-make dev-fleece-worker  # or `make dev-fleece-worker-otel` to test otel integration
+moon run workspace:services-up
+moon run fleece:worker  # or `moon run fleece:worker-otel` to test otel integration
 ```
 
 In a new terminal, you can directly submit an valid (or invalid) message to the topic, e.g.:

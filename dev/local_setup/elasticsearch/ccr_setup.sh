@@ -7,7 +7,7 @@
 # A cluster can start a trial only once. An expired trial doesn't revert to basic on its
 # own, and it blocks the cluster health API, which also breaks es01 for the default setup.
 # Revert to basic with `POST /_license/start_basic?acknowledge=true` to keep the data, or
-# use `make docker-compose-down-v` to wipe the volumes and allow a new trial.
+# use `moon run workspace:services-down -- -v` to wipe the volumes and allow a new trial.
 set -e
 LEADER_URL="http://es01:9200"
 FOLLOWER_URL="http://es02:9200"
@@ -26,7 +26,7 @@ start_trial() {
     echo "Started trial license on $1"
   else
     echo "Could not start a trial license on $1: a trial was already used on this" >&2
-    echo "cluster and has expired. Run 'make docker-compose-down-v' to reset it, or" >&2
+    echo "cluster and has expired. Run 'moon run workspace:services-down -- -v' to reset it, or" >&2
     echo "revert it to basic (see 'Trial license' in docs/dev/dependencies.md)." >&2
     exit 1
   fi

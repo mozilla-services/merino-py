@@ -36,6 +36,16 @@ tasks:
       - quality
       - ci
 
+  format:
+    description: Apply rustfmt formatting to this project
+    command: cargo
+    args:
+      - fmt
+    options:
+      # Rewrites source files, so there is no output to cache.
+      cache: false
+      runInCI: false
+
   lint:
     description: Run Clippy for this project
     # Warnings stay warnings locally, so work in progress compiles; CI denies them.

@@ -6,24 +6,23 @@ Here are some useful commands when working on Merino.
 
 ### Run the main app
 
-This project uses [uv][1] for dependency management.
+This project uses [uv][1] for dependency management and [Moon](./monorepo.md) to run tasks.
 See [dependencies](./dependencies.md) for how to install uv on your machine.
 
-Install all the dependencies:
+Install all the dependencies (every Moon task that needs them runs this first):
 
 ```
-uv sync --all-groups --all-packages
+$ moon run workspace:install
 ```
 
 Run Merino:
 
 ```
-$ uv run fastapi run apps/merino/merino/main.py --reload
+# With hot reload
+$ moon run merino:dev
 
-# Or you can use a shortcut
-$ make run
-# To run in hot reload mode
-$ make dev
+# Without reload
+$ moon run merino:start
 ```
 
 ### Checks, tests, and builds
@@ -62,53 +61,44 @@ $ moon run merino:docker-build
 ### Local development helpers
 
 ```shell
-# List all available make commands with descriptions
-$ make help
+# List a project's tasks and their commands, or show one task's description and settings
+$ moon project merino
+$ moon task merino:dev
 
-$ make install
+# Apply lint fixes and formatting to every project
+$ moon run :format
 
-# Run all formatters
-$ make format
+# Start the local services (Redis, Elasticsearch, fake-GCS, ...); see dependencies.md
+$ moon run workspace:services-up
+$ moon run workspace:services-down
 
-# Run merino-py with the auto code reloading
-$ make dev
+# List fixtures in use per unit or integration test
+$ moon run merino:unit-test -- --fixtures-per-test
+$ moon run merino:integration-test -- --fixtures-per-test
 
-# Run merino-py without the auto code reloading
-$ make run
+# Run the (Locust) load tests locally, then remove their containers and image
+$ moon run load-tests:start
+$ moon run load-tests:clean
 
-# List fixtures in use per unit test
-$ make unit-test-fixtures
-
-# List fixtures in use per integration test
-$ make integration-test-fixtures
-
-# Run local execution of (Locust) load tests
-$ make load-tests
-
-# Stop and remove containers and networks for load tests
-$ make load-tests-clean
-
-# Generate documents
-$ make doc
-
-# Preview the generated documents
-$ make doc-preview
+# Build the documentation, or serve it with live reload
+$ moon run docs:build
+$ moon run docs:serve
 
 # Profile Merino with Scalene
-$ make profile
+$ moon run merino:profile
 
-# Run the Wikipedia CLI job
-$ make wikipedia-indexer job=$JOB
+# Run a Merino job, e.g. the Wikipedia indexer
+$ moon run merino:jobs -- wikipedia-indexer $JOB
 ```
 
 ## Documentation
 
 You can generate documentation, both code level and book level, for Merino and
-all related crates by running `./dev/make-all-docs.sh`. You'll need [mdbook][]
+all related crates by running `moon run docs:build`. You'll need [mdbook][]
 and [mdbook-mermaid][], which you can install via:
 
 ```sh
-make doc-install-deps
+moon run docs:install-tools
 ```
 
 If you haven't installed Rust and Cargo, you can reference the official Rust

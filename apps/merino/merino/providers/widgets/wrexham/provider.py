@@ -7,8 +7,8 @@ from circuitbreaker import CircuitBreakerError
 
 from merino.configs import settings
 from merino.exceptions import CacheAdapterError
+from merino.governance.circuitbreakers import WrexhamCircuitBreaker, guarded_by
 from merino.providers.widgets.wrexham import metrics
-from merino.providers.widgets.wrexham.circuitbreaker import WrexhamCircuitBreaker, guarded_by
 from merino.providers.widgets.wrexham.protocol import (
     CHAMPIONSHIP,
     FA_CUP,

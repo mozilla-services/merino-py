@@ -110,8 +110,6 @@ skips = ["B101", "B104", "B105", "B311"]
 exclude_dirs = [
   # Data file only
   "apps/merino/merino/utils/domain_categories/domain_category_mapping.py",
-  # Test utilities
-  "apps/merino/tests/utils/test_probe.py",
 ]
 
 [tool.mypy]

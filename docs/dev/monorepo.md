@@ -14,10 +14,9 @@ package tools used by each language.
 
 | Tool  | Responsibility                                                       | Typical use                                                                    |
 | ----- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Moon  | Repository-wide project graph and repeatable tasks                   | Run lint or tests for one or many projects                                     |
+| Moon  | Repository-wide project graph and repeatable tasks                   | Run checks or tests, run a service or job locally, start local services        |
 | `uv`  | Python environments, dependencies, workspace packages, and `uv.lock` | Add a Python dependency, sync the environment, or run an ad hoc Python command |
 | Cargo | Rust dependencies, compilation, and tests for the Rust projects      | Add a crate or run a crate-specific Cargo command                              |
-| Make  | Local development helpers                                            | Run Merino or Fleece locally, start local services, or run a job               |
 
 Use Moon when the operation is a named repository task or spans projects. Use `uv` or Cargo when
 managing dependencies or doing language-specific investigation. Moon tasks call those native tools
@@ -149,6 +148,31 @@ Moon runs tasks from the workspace root because parts of the current Python runt
 resolve files relative to that directory. Project inputs still define the boundary used for
 caching and affected-project decisions.
 
+## Local development tasks
+
+These tasks start servers, services or one-off commands on your machine. They don't cache and
+don't run in CI. Variables set in your shell reach the process
+(`MERINO_ENV=production moon run merino:dev`), and arguments after `--` are appended to the
+command.
+
+| Task                                   | Runs                                                                        |
+| -------------------------------------- | --------------------------------------------------------------------------- |
+| `workspace:services-up`                | `dev/docker-compose.yaml` in the background (`-- fake-gcs` for one service) |
+| `workspace:services-up-ccr`            | The same, plus the Elasticsearch CCR follower                               |
+| `workspace:services-down`              | Stops them; `-- -v` also deletes their data                                 |
+| `merino:dev`, `merino:start`           | Merino with and without reload                                              |
+| `merino:dev-otel`                      | Merino with OpenTelemetry auto-instrumentation                              |
+| `merino:profile`                       | Merino under the Scalene profiler                                           |
+| `fleece:dev`, `fleece:dev-otel`        | Fleece                                                                      |
+| `fleece:worker`, `fleece:worker-otel`  | The Fleece sanitize worker, against the Pub/Sub emulator                    |
+| `hook-eye:dev`, `hook-eye:dev-otel`    | Hook-eye, against the CCR follower                                          |
+| `merino:jobs`                          | `merino-jobs`, e.g. `-- wikipedia-indexer index`                            |
+| `merino:nav-suggestions`               | The navigational suggestions job against fake-GCS                           |
+| `merino:health-check`                  | Test queries against a deployment: `-- prod` or `-- staging`                |
+| `load-tests:start`, `load-tests:clean` | Locust against stage, and its cleanup                                       |
+| `docs:serve`, `docs:install-tools`     | mdBook with live reload, and the mdBook tools at CI's versions              |
+| `:format`                              | Ruff fixes and formatting, rustfmt for Rust projects                        |
+
 ## Project-scoped tests and coverage
 
 `moon run :test` runs every test suite for Merino, Fleece, Hook-eye, and Merino Common. Each project's `test`
@@ -171,7 +195,7 @@ Each unit suite runs in a separate process, measures its own Python package and 
 | `unit__coverage.json` | Coverage report for the project's package         |
 | `unit__results.xml`   | JUnit results, with the project in the suite name |
 
-These paths are separate from the existing Make/CI reports. Moon declares all three files as
+Moon declares all three files as
 outputs, so a cache hit restores the reports as well as the successful task result. Generated
 reports and tool caches are ignored by Git. Keep hidden `.coverage*` files when uploading artifacts.
 

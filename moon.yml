@@ -38,3 +38,56 @@ tasks:
     options:
       cache: false
       runFromWorkspaceRoot: true
+
+  # Local services for development (Redis, Elasticsearch, fake-GCS, Pub/Sub emulator, OpenTelemetry
+  # stack), defined in dev/docker-compose.yaml. Arguments after `--` are appended to the compose
+  # command: `moon run workspace:services-up -- redis` starts one service, and
+  # `moon run workspace:services-down -- -v` also deletes the volumes.
+  services-up:
+    description: Start the local services in the background
+    command: docker
+    args:
+      - compose
+      - --env-file
+      - dev/.env
+      - --file
+      - dev/docker-compose.yaml
+      - up
+      - --detach
+    toolchains: system
+    options: &local-services
+      # The containers live in Docker, not in Moon's output cache.
+      cache: false
+      runInCI: false
+      runFromWorkspaceRoot: true
+
+  services-up-ccr:
+    description: Start the local services plus an Elasticsearch cross-cluster replication follower
+    command: docker
+    args:
+      - compose
+      - --env-file
+      - dev/.env
+      - --file
+      - dev/docker-compose.yaml
+      - --profile
+      - ccr
+      - up
+      - --detach
+    toolchains: system
+    options: *local-services
+
+  services-down:
+    description: Stop and remove the local services, including the CCR follower; `-- -v` deletes data
+    command: docker
+    args:
+      - compose
+      - --env-file
+      - dev/.env
+      - --file
+      - dev/docker-compose.yaml
+      - --profile
+      - ccr
+      - down
+    toolchains: system
+    options: *local-services

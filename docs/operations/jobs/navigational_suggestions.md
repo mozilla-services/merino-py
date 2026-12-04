@@ -119,10 +119,11 @@ The Navigational Suggestions job can be run locally for development and testing 
 
 ### Running the job locally
 
-There is one Make command which starts the Docker container for GCS, queries 20 domains, and stops the container afterwards.
+One moon task starts the Docker container for GCS, waits until it is healthy, and queries 20 domains.
+The container keeps running afterwards; `moon run workspace:services-down` stops it.
 
 ```bash
-$ make nav-suggestions
+$ moon run merino:nav-suggestions
 ```
 
 This will:
@@ -133,19 +134,21 @@ This will:
 
 ### Examples
 
+Options after `--` are passed to the job and override the task's defaults.
+
 ```bash
 # With monitoring enabled
-make nav-suggestions ENABLE_MONITORING=true
+moon run merino:nav-suggestions -- --monitor
 
 # With custom sample size
-make nav-suggestions SAMPLE_SIZE=50
+moon run merino:nav-suggestions -- --sample-size=50
 
 # With custom metrics directory
-make nav-suggestions METRICS_DIR=./test_data
+moon run merino:nav-suggestions -- --metrics-dir=./test_data
 
 # With all options combined
-make nav-suggestions SAMPLE_SIZE=30 METRICS_DIR=./test_data ENABLE_MONITORING=true
+moon run merino:nav-suggestions -- --sample-size=30 --metrics-dir=./test_data --monitor
 
 # Add any other options as needed
-make nav-suggestions NAV_OPTS="--min-favicon-width=32"
+moon run merino:nav-suggestions -- --min-favicon-width=32
 ```
