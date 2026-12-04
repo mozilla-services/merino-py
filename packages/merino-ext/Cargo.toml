@@ -12,8 +12,13 @@ readme = "README.md"
 name = "moz_merino_ext"
 crate-type = ["cdylib", "rlib",]
 
+[features]
+# The bindings link libpython, which `cargo test` can't resolve with proto- or uv-managed
+# interpreters. Behind a feature, the index tests build as plain Rust. maturin enables it.
+python = ["dep:pyo3", "pyo3/extension-module"]
+
 [dependencies]
-pyo3 = { version = "0.25.0", features = [ "abi3-py313"] }
+pyo3 = { version = "0.25.0", features = ["abi3-py313"], optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
