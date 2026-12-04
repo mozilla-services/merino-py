@@ -46,6 +46,19 @@ tasks:
       - quality
       - ci
 
+  format:
+    description: Apply Ruff lint fixes and formatting to this project's files
+    deps:
+      - workspace:install
+    # The whole project directory, not the lint args: projects set those per task.
+    script: >-
+      uv run --frozen --no-sync ruff check --fix $projectSource &&
+      uv run --frozen --no-sync ruff format $projectSource
+    options:
+      # Rewrites source files, so there is no output to cache.
+      cache: false
+      runInCI: false
+
   security:
     description: Run Bandit security checks for this project
     deps:
