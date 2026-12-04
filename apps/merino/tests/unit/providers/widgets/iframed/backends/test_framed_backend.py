@@ -523,7 +523,9 @@ class TestDownloadReleaseFiles:
             return f"{tmp_dir}/{blob_name}"
 
         with (
-            patch("merino.providers.widgets.iframed.backends.framed._download_file_timeout", 0.01),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed._download_release_timeout", 0.01
+            ),
             patch.object(backend, "_download_blob", new=slow_download),
         ):
             result = await backend._download_release_files(

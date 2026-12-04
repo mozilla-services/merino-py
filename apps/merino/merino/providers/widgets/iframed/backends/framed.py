@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 _fetch_widgets_timeout = settings.widgets.providers.framed.fetch_widgets_timeout
 _download_file_timeout = settings.widgets.providers.framed.download_file_timeout
+_download_release_timeout = settings.widgets.providers.framed.download_release_timeout
 
 _ASYNC_TASK_NAME_PREFIX = "widgets.framed."
 _ASYNC_TASK_NAME_SUFFIX = "#"
@@ -245,7 +246,7 @@ class FramedWidgetsBackend:
 
         await task_runner.gather(
             wrapped_tasks,
-            timeout=_download_file_timeout,
+            timeout=_download_release_timeout,
             timeout_cb=self.download_file_metrics_timeout_handler,
         )
 
@@ -275,7 +276,10 @@ class FramedWidgetsBackend:
         os.makedirs(os.path.dirname(local_path), exist_ok=True)
 
         await self.gcs_client.download_to_filename(
-            bucket=bucket_name, object_name=blob_name, filename=local_path
+            bucket=bucket_name,
+            object_name=blob_name,
+            filename=local_path,
+            timeout=_download_file_timeout,
         )
 
         return local_path
