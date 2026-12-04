@@ -1,35 +1,9 @@
-# moz-merino-ext
+# merino-ext
 
-A collection of Python extensions for Mozilla's [`merino`](https://github.com/mozilla-services/merino-py) implemented in Rust using [`PyO3`](https://pyo3.rs).
+Python extensions for [Merino](../../apps/merino) implemented in Rust using [PyO3](https://pyo3.rs).
+Merino imports the crate as `moz_merino_ext`; `uv sync` compiles it with
+[maturin](https://www.maturin.rs).
 
-## Building and Testing
-
-This project is managed by [`uv`](https://docs.astral.sh/uv/) and [`maturin`](https://www.maturin.rs/index.html). To set up the development environment:
-
-```shell
-make install
-```
-
-To build the extension and install it in a local virtual environment:
-
-```shell
-make dev
-```
-
-To run all the tests:
-
-```shell
-make test
-```
-
-Or to run build and test altogether:
-
-```shell
-make dev-test
-```
-
-See all other utilities:
-
-```shell
-make help
-```
+See [merino-ext: Rust extensions for Merino](../../docs/dev/merino-ext.md) for how the build works
+and how to test a change. The package's history before the move into this repository is in
+[mozilla-services/moz-merino-ext](https://github.com/mozilla-services/moz-merino-ext).

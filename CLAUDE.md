@@ -2,10 +2,11 @@
 
 Mozilla's suggestion service for Firefox. Privacy-preserving buffer between Firefox's address bar and third-party providers.
 
-This project is structured as a monorepo via uv workspaces with three member packages:
+This project is structured as a monorepo via uv workspaces with these member packages:
 - **merino**, located in @apps/merino/merino/, a FastAPI application and various jobs for Firefox Suggest and the NewTab page.
 - **merino-fleece**, located in @apps/fleece/, a FastAPI application providing various supporting functionalities for **merino**.
 - **merino-common**, located in @packages/merino-common/, a set of common modules shared across other member packages.
+- **merino-ext**, located in @packages/merino-ext/, a Rust crate (PyO3, built by maturin during `uv sync`) that Merino imports as `moz_merino_ext`. Needs rustup. See @docs/dev/merino-ext.md.
 
 ## Commands
 
