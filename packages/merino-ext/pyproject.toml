@@ -1,54 +1,25 @@
 [project]
-name = "mozilla-merino-ext"
+name = "merino-ext"
 version = "0.4.0"
+description = "Python extensions for Merino implemented in Rust"
 requires-python = ">=3.13"
 license = { text = "MPL-2.0" }
-dependencies = [
-    "maturin>=1.13.0",
-]
-
-# [project.optional-dependencies]
-# dev = ["pytest"]
-[dependency-groups]
-dev = [
-    "pytest>=9.0.0,<10",
-    "ruff>=0.15.0",
-]
+dependencies = []
 
 [tool.uv]
-cache-keys = [{file = "pyproject.toml"}, {file = "rust/Cargo.toml"}, {file = "**/*.rs"}]
-# Uncomment to build Rust code in the development mode.
-# config-settings = { build-args = '--profile=dev' }
+# uv rebuilds the extension on `uv sync` only when one of these files changes.
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "Cargo.toml" },
+  { file = "Cargo.lock" },
+  { file = "src/**/*.rs" },
+]
 
 [build-system]
-requires = ["maturin>=1,<2"]
+requires = ["maturin>=1.13,<2"]
 build-backend = "maturin"
 
 [tool.maturin]
+bindings = "pyo3"
 features = ["python"]
 python-source = "python"
-
-[tool.ruff]
-line-length = 99
-exclude = ["build", "dist", "__pycache__", ".git", "target"]
-lint.select = ["D", "E4", "E7", "E9", "F"]
-# Error Code Ref: https://www.pydocstyle.org/en/stable/error_codes.html
-# D212 Multi-line docstring summary should start at the first line
-lint.extend-select = ["D212"]
-lint.ignore = [
-  # D105 Docstrings for magic methods
-  "D105",
-  # D107 Docstrings for __init__
-  "D107",
-  # D203 as it conflicts with D211 https://github.com/PyCQA/pydocstyle/issues/141
-  "D203",
-  # D205 1 blank line required between summary line and description, awkward spacing
-  "D205",
-  # D400 First line should end with a period, doesn't work when sentence spans 2 lines
-  "D400",
-  # D401 First line of docstring should be in imperative mood
-  "D401"
-]
-lint.extend-ignore = ["E203"]
-lint.per-file-ignores = {"__init__.py" = ["F401"]}
-lint.pydocstyle = { convention = "pep257" }

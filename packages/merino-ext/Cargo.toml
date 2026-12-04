@@ -1,16 +1,15 @@
 [package]
 authors = ["Mozilla/DISCO <disco-team@mozilla.com>"]
-name = "mozilla-merino-ext"
+name = "merino-ext"
 version = "0.4.0"
 edition = "2024"
-license = "MPL"
-repository = "https://github.com/mozilla-services/moz-merino-ext"
-keywords = ["mozilla", "merino", "python"]
-readme = "README.md"
+rust-version = "1.99"
+license = "MPL-2.0"
+publish = false
 
 [lib]
 name = "moz_merino_ext"
-crate-type = ["cdylib", "rlib",]
+crate-type = ["cdylib", "rlib"]
 
 [features]
 # The bindings link libpython, which `cargo test` can't resolve with proto- or uv-managed

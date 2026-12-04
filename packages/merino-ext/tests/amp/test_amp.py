@@ -15,7 +15,7 @@ IDX_NAME: str = "us/desktop"
 
 
 def assert_suggestion(expect: dict[str, Any], actual: PyAmpResult) -> bool:
-    """Assertion helper to compare a suggestion dict and a `PyAmpResult`"""
+    """Assert that a `PyAmpResult` matches the suggestion dict it was built from."""
     for attr, key in [
         ("block_id", "id"),
         ("advertiser", None),

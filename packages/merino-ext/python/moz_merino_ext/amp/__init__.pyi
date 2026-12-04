@@ -1,4 +1,3 @@
-
 class PyAmpResult:
     title: str
     url: str
@@ -16,22 +15,24 @@ class PyAmpResult:
     top_pick_prefix: str | None
     matched_via: str
 
-    def __init__(self,
-                 title: str,
-                 url: str,
-                 click_url: str,
-                 impression_url: str,
-                 advertiser: str,
-                 block_id: int,
-                 iab_category: str,
-                 serp_categories: list[int],
-                 icon: str,
-                 full_keyword: str,
-                 score: float | None = None,
-                 header_text: str | None = None,
-                 suggestion_id: str | None = None,
-                 top_pick_prefix: str | None = None,
-                 matched_via: str = "exact"): ...
+    def __init__(
+        self,
+        title: str,
+        url: str,
+        click_url: str,
+        impression_url: str,
+        advertiser: str,
+        block_id: int,
+        iab_category: str,
+        serp_categories: list[int],
+        icon: str,
+        full_keyword: str,
+        score: float | None = None,
+        header_text: str | None = None,
+        suggestion_id: str | None = None,
+        top_pick_prefix: str | None = None,
+        matched_via: str = "exact",
+    ): ...
     @property
     def title(self) -> str: ...
     @property
@@ -62,7 +63,6 @@ class PyAmpResult:
     def top_pick_prefix(self) -> str | None: ...
     @property
     def matched_via(self) -> str: ...
-
 
 class AmpIndexManager:
     def __init__(self): ...
