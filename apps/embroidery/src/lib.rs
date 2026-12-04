@@ -17,24 +17,25 @@ pub mod telemetry;
 use std::net::SocketAddr;
 
 use anyhow::Context as _;
+use sqlx::PgPool;
 use tokio::net::TcpListener;
 
 pub use api::router;
 
 use crate::{api::AppState, config::Config};
 
-/// Binds the configured address and serves the HTTP API until SIGTERM or Ctrl+C, then lets
-/// in-flight requests finish.
+/// Binds the configured address and serves the HTTP API on `db` until SIGTERM or Ctrl+C, then
+/// lets in-flight requests finish.
 ///
 /// # Errors
 ///
 /// Fails if the address can't be bound or accepting connections fails.
-pub async fn run_server(config: Config) -> anyhow::Result<()> {
+pub async fn run_server(config: Config, db: PgPool) -> anyhow::Result<()> {
     let addr = SocketAddr::new(config.server.host, config.server.port);
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("failed to bind {addr}"))?;
-    let app = router(AppState::default(), config.server.request_timeout);
+    let app = router(AppState::new(db), config.server.request_timeout);
 
     tracing::info!(addr = %listener.local_addr()?, env = %config.env, "listening");
     api::serve(listener, app, api::shutdown_signal())

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// What an entity's key identifies.
 ///
 /// Adding a variant is a reviewed change: it needs a normalizer, a migration that inserts the kind
-/// into the `kinds` table, and a row in the key-decisions document.
+/// into the `kinds` table, its id in `infra::db::lookup`, and a row in the key-decisions document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
     /// A website, keyed by host name.

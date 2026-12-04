@@ -11,6 +11,9 @@ fileGroups:
     - Cargo.lock
     - configs/**/*
     - build.rs
+    # sqlx embeds the migrations and reads the offline query metadata at compile time.
+    - migrations/**/*
+    - .sqlx/**/*
     # Embedded with `include_str!`, so it's a compile input like the sources.
     - /version.json
   tests:

@@ -6,3 +6,7 @@ host = "127.0.0.1"
 [logging]
 format = "pretty"
 level = "embroidery=debug,tower_http=debug,info"
+
+[database]
+# The `embroidery-postgres` service in `dev/docker-compose.yaml`.
+url = "postgres://embroidery:embroidery@localhost:55432/embroidery"

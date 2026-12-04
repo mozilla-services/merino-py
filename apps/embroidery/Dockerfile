@@ -15,6 +15,8 @@ COPY apps/embroidery/ ./
 RUN cargo chef prepare --recipe-path recipe.json
 
 FROM chef AS builder
+# Queries compile against the committed .sqlx/ metadata; there's no database in the build.
+ENV SQLX_OFFLINE=true
 COPY --from=planner /src/apps/embroidery/recipe.json recipe.json
 # Dependencies compile in their own layer, which stays cached until Cargo.lock changes.
 RUN cargo chef cook --release --locked --recipe-path recipe.json

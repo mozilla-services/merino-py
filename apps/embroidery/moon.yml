@@ -11,6 +11,9 @@ toolchains:
 
 env:
   CARGO_TERM_COLOR: always
+  # sqlx checks queries against the committed `.sqlx/` metadata instead of a live database, even
+  # when a developer's shell has DATABASE_URL set. `sqlx-prepare` and `sqlx-check` override it.
+  SQLX_OFFLINE: "true"
 
 tasks:
   unit-test:
@@ -25,6 +28,29 @@ tasks:
   coverage:
     env:
       EMBROIDERY_ENV: testing
+
+  sqlx-check:
+    description: Fail if .sqlx is stale for the current queries and migrations
+    command: ./scripts/sqlx-prepare.sh
+    args:
+      - --check
+    inputs:
+      - "@group(sources)"
+      - "@group(tests)"
+      - scripts/sqlx-prepare.sh
+    tags:
+      - quality
+      - ci
+    options:
+      # The result depends on Docker and the pulled image, which moon can't hash.
+      cache: false
+
+  sqlx-prepare:
+    description: Regenerate .sqlx after changing a query or a migration
+    command: ./scripts/sqlx-prepare.sh
+    options:
+      cache: false
+      runInCI: false
 
   docker-build:
     args:
