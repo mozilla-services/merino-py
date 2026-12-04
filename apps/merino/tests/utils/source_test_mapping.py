@@ -321,7 +321,7 @@ SOURCE_TEST_MAPPING_DETAILED: dict[str, dict[str, list[str]]] = {
         "indirect": [],
     },
     "apps/merino/merino/governance/circuitbreakers.py": {
-        "direct": [],
+        "direct": ["apps/merino/tests/unit/governance/test_circuitbreakers.py"],
         "indirect": [
             "apps/merino/tests/integration/api/v1/suggest/test_suggest_flightaware.py",
             "apps/merino/tests/integration/api/v1/suggest/test_suggest_weather.py",
