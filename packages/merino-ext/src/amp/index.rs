@@ -284,7 +284,7 @@ mod test {
     fn test_build_and_query() {
         let amp = test_amp_fixture();
         let mut index = BTreeAmpIndex::new();
-        index.build(&[amp.clone()]).unwrap();
+        index.build(std::slice::from_ref(&amp)).unwrap();
 
         let result = index.query("los pollos hermanos").unwrap();
         assert_eq!(result.len(), 1);
@@ -308,7 +308,7 @@ mod test {
     fn test_query_fuzzy_rescues_typo() {
         let amp = test_amp_fixture();
         let mut index = BTreeAmpIndex::new();
-        index.build(&[amp.clone()]).unwrap();
+        index.build(std::slice::from_ref(&amp)).unwrap();
 
         // one substitution in "hermanos" -> "hermanas" is rescued to the suggestion
         let results = index.query_fuzzy("los pollos hermanas").unwrap();
@@ -361,7 +361,7 @@ mod test {
     fn test_build_and_query_with_header_text_and_suggestion_id() {
         let amp = test_amp_fixture();
         let mut index = BTreeAmpIndex::new();
-        index.build(&[amp.clone()]).unwrap();
+        index.build(std::slice::from_ref(&amp)).unwrap();
 
         let result = index.query("los pollos hermanos").unwrap();
         assert_eq!(result.len(), 1);
@@ -421,7 +421,7 @@ mod test {
     fn test_list_icons() {
         let amp = test_amp_fixture();
         let mut index = BTreeAmpIndex::new();
-        index.build(&[amp.clone()]).unwrap();
+        index.build(std::slice::from_ref(&amp)).unwrap();
 
         let icons = index.list_icons();
         assert_eq!(icons.len(), 1);
@@ -432,7 +432,7 @@ mod test {
     fn test_build_result_format() {
         let amp = test_amp_fixture();
         let mut index = BTreeAmpIndex::new();
-        index.build(&[amp.clone()]).unwrap();
+        index.build(std::slice::from_ref(&amp)).unwrap();
 
         let mut results = Vec::new();
         index
