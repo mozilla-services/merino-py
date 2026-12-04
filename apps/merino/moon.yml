@@ -269,3 +269,66 @@ tasks:
       MERINO_LOGGING__LEVEL: INFO
     toolchains: system
     options: *local-server
+
+  # Jobs and tools. Arguments after `--` are appended to the command.
+  jobs:
+    description: Run a Merino job, e.g. `moon run merino:jobs -- wikipedia-indexer index`
+    deps:
+      - workspace:install
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - merino-jobs
+    toolchains: system
+    options: &local-command
+      cache: false
+      runInCI: false
+
+  nav-suggestions:
+    description: Run the navigational suggestions job locally against the fake-GCS emulator
+    deps:
+      - workspace:install
+      - target: workspace:services-up
+        args:
+          - --wait
+          - fake-gcs
+    # Defaults of the former make target. Later options win, so
+    # `-- --sample-size=50 --monitor` overrides them.
+    command:
+      - uv
+      - run
+      - --frozen
+      - --no-sync
+      - merino-jobs
+      - navigational-suggestions
+      - prepare-domain-metadata
+      - --local
+      - --sample-size=20
+      - --metrics-dir=./local_data
+    toolchains: system
+    options: *local-command
+
+  health-check:
+    description: Send test queries to a deployed Merino, e.g. `moon run merino:health-check -- prod`
+    command: ./scripts/quic.sh
+    toolchains: system
+    options: *local-command
+
+  docker-build-jobs:
+    description: Build the job runner image, merino-jobs:build
+    extends: docker-build
+    args:
+      - build
+      - --file
+      - $projectSource/Dockerfile
+      - --target
+      - job_runner
+      - --tag
+      - merino-jobs:build
+      - .
+    inputs:
+      - /dev/**/*
+    options:
+      mergeArgs: replace
