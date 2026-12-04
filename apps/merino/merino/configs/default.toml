@@ -1515,6 +1515,14 @@ inject_particle = true
 # The amount of time to wait for all async widget fetch tasks to complete.
 fetch_widgets_timeout = 60 # 1 minute
 
+# MERINO_WIDGETS__PROVIDERS__FRAMED__DOWNLOAD_FILE_TIMEOUT
+# The amount of time to wait for an individual file to be downloaded from GCS.
+download_file_timeout = 30 # 30 seconds
+
+# MERINO_WIDGETS__PROVIDERS__FRAMED__DOWNLOAD_RELEASE_TIMEOUT
+# The amount of time to wait for all release files to be downloaded from GCS.
+download_release_timeout = 300 # 5 minutes
+
 # MERINO_WIDGETS__PROVIDERS__FRAMED__CRON_INTERVAL_SEC
 # How often to the cron runs to potentially check for new framed widget
 # releases. Runs more frequently than the resync_interval_sec to account for
