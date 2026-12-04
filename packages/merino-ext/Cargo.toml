@@ -1,0 +1,23 @@
+[package]
+authors = ["Mozilla/DISCO <disco-team@mozilla.com>"]
+name = "mozilla-merino-ext"
+version = "0.4.0"
+edition = "2024"
+license = "MPL"
+repository = "https://github.com/mozilla-services/moz-merino-ext"
+keywords = ["mozilla", "merino", "python"]
+readme = "README.md"
+
+[lib]
+name = "moz_merino_ext"
+crate-type = ["cdylib", "rlib",]
+
+[dependencies]
+pyo3 = { version = "0.25.0", features = [ "abi3-py313"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = "thin"      # PyO3 specific settings
+codegen-units = 1
