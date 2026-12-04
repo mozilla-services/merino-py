@@ -3,8 +3,12 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 # merino-ext is a Rust crate that `uv sync` compiles. The toolchain is mounted into that one
-# step only, so it stays out of the image.
+# step only, so it stays out of the image. As in embroidery's image, the root rust-toolchain.toml
+# selects the compiler, so the image and CI can't drift apart; the base image only provides rustup.
 FROM rust:1-slim-trixie AS rust_toolchain
+WORKDIR /src
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install
 
 FROM python:3.14-slim-bookworm
 
@@ -16,7 +20,8 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 WORKDIR /app
 
 # Copy over app dependencies
-COPY ./pyproject.toml ./uv.lock ./
+# rust-toolchain.toml makes rustup pick the pinned toolchain when uv sync builds merino-ext.
+COPY ./pyproject.toml ./uv.lock ./rust-toolchain.toml ./
 
 # Copy application files (this needs to be done prior to `uv sync` below)
 COPY ./dev ./dev

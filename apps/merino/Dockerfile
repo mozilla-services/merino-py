@@ -1,8 +1,12 @@
 ARG PYTHON_VERSION=3.14
 
 # merino-ext is a Rust crate that `uv sync` compiles. The toolchain is mounted into that one
-# step only, so it stays out of the image.
+# step only, so it stays out of the image. As in embroidery's image, the root rust-toolchain.toml
+# selects the compiler, so the image and CI can't drift apart; the base image only provides rustup.
 FROM rust:1-slim-trixie AS rust_toolchain
+WORKDIR /src
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install
 
 FROM python:${PYTHON_VERSION}-slim AS app_base
 
@@ -21,7 +25,8 @@ RUN groupadd --gid 10001 app \
   && useradd -m -g app --uid 10001 -s /usr/sbin/nologin app
 
 # uv needs every workspace manifest, but only this service and its shared package.
-COPY pyproject.toml uv.lock LICENSE version.json ./
+# rust-toolchain.toml makes rustup pick the pinned toolchain when uv sync builds merino-ext.
+COPY pyproject.toml uv.lock LICENSE version.json rust-toolchain.toml ./
 COPY apps/merino ./apps/merino
 COPY packages/merino-common ./packages/merino-common
 COPY packages/merino-ext ./packages/merino-ext
