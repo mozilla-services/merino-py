@@ -1,0 +1,25 @@
+[project]
+name = "merino-ext"
+version = "0.4.0"
+description = "Python extensions for Merino implemented in Rust"
+requires-python = ">=3.13"
+license = { text = "MPL-2.0" }
+dependencies = []
+
+[tool.uv]
+# uv rebuilds the extension on `uv sync` only when one of these files changes.
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "Cargo.toml" },
+  { file = "Cargo.lock" },
+  { file = "src/**/*.rs" },
+]
+
+[build-system]
+requires = ["maturin>=1.13,<2"]
+build-backend = "maturin"
+
+[tool.maturin]
+bindings = "pyo3"
+features = ["python"]
+python-source = "python"

@@ -9,6 +9,8 @@ project:
 dependsOn:
   - id: merino-common
     scope: production
+  - id: merino-ext
+    scope: production
 
 toolchains:
   default: system
@@ -21,6 +23,8 @@ tasks:
       - .
     inputs:
       - /dev/**/*
+      # merino-ext compiles inside the image, so a toolchain bump changes the image.
+      - /rust-toolchain.toml
 
   docker-build-framed-widgets-promoter:
     # inherit command/inputs/tags/options from .moon/tasks/docker.yml

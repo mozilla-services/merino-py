@@ -16,7 +16,7 @@ package tools used by each language.
 | ----- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Moon  | Repository-wide project graph and repeatable tasks                   | Run checks or tests, run a service or job locally, start local services        |
 | `uv`  | Python environments, dependencies, workspace packages, and `uv.lock` | Add a Python dependency, sync the environment, or run an ad hoc Python command |
-| Cargo | Rust dependencies, compilation, and tests for future Rust projects   | Add a crate or run a crate-specific Cargo command                              |
+| Cargo | Rust dependencies, compilation, and tests for the Rust projects      | Add a crate or run a crate-specific Cargo command                              |
 
 Use Moon when the operation is a named repository task or spans projects. Use `uv` or Cargo when
 managing dependencies or doing language-specific investigation. Moon tasks call those native tools
@@ -67,19 +67,22 @@ Python 3.14 is selected by the committed `.python-version` and constrained in th
 
 ## Projects and dependencies
 
-| Project         | Directory                | Depends on                |
-| --------------- | ------------------------ | ------------------------- |
-| `workspace`     | Repository root          | None                      |
-| `merino`        | `apps/merino`            | `merino-common`           |
-| `fleece`        | `apps/fleece`            | `merino-common`           |
-| `hook-eye`      | `apps/hook-eye`          | `merino-common`           |
-| `merino-common` | `packages/merino-common` | None                      |
-| `load-tests`    | `tools/load-tests`       | `merino`, `merino-common` |
-| `docs`          | `docs`                   | None                      |
+| Project         | Directory                | Depends on                              |
+| --------------- | ------------------------ | --------------------------------------- |
+| `workspace`     | Repository root          | None                                    |
+| `merino`        | `apps/merino`            | `merino-common`, `merino-ext`           |
+| `fleece`        | `apps/fleece`            | `merino-common`                         |
+| `hook-eye`      | `apps/hook-eye`          | `merino-common`                         |
+| `merino-common` | `packages/merino-common` | None                                    |
+| `merino-ext`    | `packages/merino-ext`    | None                                    |
+| `load-tests`    | `tools/load-tests`       | `merino`, `merino-common`, `merino-ext` |
+| `docs`          | `docs`                   | None                                    |
 
 The load-test dependency is intentional: its Locust code imports Merino and common internals.
 Fleece and Merino do not depend on each other merely because they communicate at runtime.
 Hook-eye is an independent monitoring service used for observabiltiy tasks that can't be fulfilled by app metrics or otel receivers.
+`merino-ext` is a Rust crate that `uv sync` compiles into the Python module `moz_merino_ext`; see
+[merino-ext: Rust extensions for Merino](./merino-ext.md).
 
 Inspect a project or the complete graph with:
 
@@ -291,6 +294,7 @@ PR and main CI use Moon's Docker task inputs to select images:
 | Fleece code                                                            | Fleece                               |
 | Hook-eye code                                                          | Hook-eye                             |
 | Merino code                                                            | Merino and Locust                    |
+| merino-ext crate                                                       | Merino and Locust                    |
 | Embroidery code                                                        | Embroidery                           |
 | Load-test code                                                         | Locust                               |
 | Merino common package                                                  | Merino, Fleece, Hook-eye, and Locust |

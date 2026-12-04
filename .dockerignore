@@ -35,3 +35,6 @@ gha-creds-*.json
 
 # Rust build output; a debug target/ easily holds several gigabytes.
 apps/embroidery/target/
+packages/merino-ext/target/
+# A local editable install compiles the extension into the source tree, for the host platform.
+packages/merino-ext/python/**/*.so

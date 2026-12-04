@@ -30,7 +30,10 @@ tasks:
       - /apps/fleece/pyproject.toml
       - /apps/hook-eye/pyproject.toml
       - /packages/merino-common/pyproject.toml
+      - /packages/merino-ext/pyproject.toml
       - /tools/load-tests/pyproject.toml
+      # uv sync compiles merino-ext with this toolchain.
+      - /rust-toolchain.toml
     toolchains: system
     options:
       cache: false

@@ -1,5 +1,13 @@
 ARG PYTHON_VERSION=3.14
 
+# merino-ext is a Rust crate that `uv sync` compiles. The toolchain is mounted into that one
+# step only, so it stays out of the image. As in embroidery's image, the root rust-toolchain.toml
+# selects the compiler, so the image and CI can't drift apart; the base image only provides rustup.
+FROM rust:1-slim-trixie AS rust_toolchain
+WORKDIR /src
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install
+
 FROM python:${PYTHON_VERSION}-slim AS app_base
 
 # Install uv
@@ -17,18 +25,27 @@ RUN groupadd --gid 10001 app \
   && useradd -m -g app --uid 10001 -s /usr/sbin/nologin app
 
 # uv needs every workspace manifest, but only this service and its shared package.
-COPY pyproject.toml uv.lock LICENSE version.json ./
+# rust-toolchain.toml makes rustup pick the pinned toolchain when uv sync builds merino-ext.
+COPY pyproject.toml uv.lock LICENSE version.json rust-toolchain.toml ./
 COPY apps/merino ./apps/merino
 COPY packages/merino-common ./packages/merino-common
+COPY packages/merino-ext ./packages/merino-ext
 COPY apps/fleece/pyproject.toml ./apps/fleece/pyproject.toml
 COPY apps/hook-eye/pyproject.toml ./apps/hook-eye/pyproject.toml
 COPY tools/load-tests/pyproject.toml ./tools/load-tests/pyproject.toml
 COPY dev ./dev
 
 # Install maxmind db and app dependencies. Clean up build tools after
-RUN apt-get update && \
+# The Rust toolchain is mounted for this step only. merino-ext's target/ (Cargo build output) goes
+# to tmpfs, which keeps it out of the layer. Not a cache mount: BuildKit shares those across
+# images, and Cargo would reuse build scripts linked against another base image's glibc.
+RUN --mount=type=bind,from=rust_toolchain,source=/usr/local/rustup,target=/usr/local/rustup,rw \
+    --mount=type=bind,from=rust_toolchain,source=/usr/local/cargo,target=/usr/local/cargo,rw \
+    --mount=type=tmpfs,target=/app/packages/merino-ext/target \
+    apt-get update && \
     apt-get install --yes build-essential libxml2-dev libxslt-dev python3-dev libffi-dev libmaxminddb0 libmaxminddb-dev && \
-    uv sync --frozen --no-cache --no-dev --package merino --package merino-common && \
+    PATH="/usr/local/cargo/bin:$PATH" RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo \
+      uv sync --frozen --no-cache --no-dev --package merino --package merino-common && \
     apt-get remove --yes build-essential libxml2-dev libxslt-dev python3-dev libffi-dev && \
     apt-get -q --yes autoremove && \
     apt-get clean && \

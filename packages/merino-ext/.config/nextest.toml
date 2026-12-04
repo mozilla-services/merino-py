@@ -1,0 +1,14 @@
+[profile.default]
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+# Shared by the moon test tasks, locally and in CI.
+[profile.ci]
+fail-fast = false
+# A flaky test fails visibly instead of passing on retry.
+retries = 0
+
+# The unit-test task inherited from .moon/tasks/rust.yml writes its JUnit report to
+# target/nextest/unit/junit.xml.
+[profile.unit]
+inherits = "ci"
+junit.path = "junit.xml"

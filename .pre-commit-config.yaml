@@ -43,3 +43,9 @@ repos:
         language: system
         files: ^apps/embroidery/.*\.rs$
         pass_filenames: false
+      - id: merino-ext-fmt
+        name: cargo fmt (merino-ext)
+        entry: moon run merino-ext:format-check
+        language: system
+        files: ^packages/merino-ext/.*\.rs$
+        pass_filenames: false

@@ -22,6 +22,7 @@ COPY apps/fleece ./apps/fleece
 COPY packages/merino-common ./packages/merino-common
 COPY apps/merino/pyproject.toml ./apps/merino/pyproject.toml
 COPY apps/hook-eye/pyproject.toml ./apps/hook-eye/pyproject.toml
+COPY packages/merino-ext/pyproject.toml ./packages/merino-ext/pyproject.toml
 COPY tools/load-tests/pyproject.toml ./tools/load-tests/pyproject.toml
 
 # Install app dependencies. Clean up build tools after.

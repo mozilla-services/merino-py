@@ -12,6 +12,7 @@
 - [Working on the Code](./dev/index.md)
   - [Working in the monorepo](./dev/monorepo.md)
   - [Embroidery: local development](./dev/embroidery.md)
+  - [merino-ext: Rust extensions for Merino](./dev/merino-ext.md)
   - [Hook-eye: additional monitoring](./dev/hook-eye.md)
   - [Content Moderation](./dev/content-moderation.md)
   - [Dependencies](./dev/dependencies.md)
