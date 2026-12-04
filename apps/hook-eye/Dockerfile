@@ -22,6 +22,7 @@ COPY apps/hook-eye ./apps/hook-eye
 COPY packages/merino-common ./packages/merino-common
 COPY apps/merino/pyproject.toml ./apps/merino/pyproject.toml
 COPY apps/fleece/pyproject.toml ./apps/fleece/pyproject.toml
+COPY packages/merino-ext/pyproject.toml ./packages/merino-ext/pyproject.toml
 COPY tools/load-tests/pyproject.toml ./tools/load-tests/pyproject.toml
 
 # Every dependency ships a wheel for this image, so no build tools are needed.
