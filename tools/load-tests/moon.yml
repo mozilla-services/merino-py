@@ -32,6 +32,8 @@ tasks:
       - .
     inputs:
       - /dev/**/*
+      # merino-ext compiles inside the image, so a toolchain bump changes the image.
+      - /rust-toolchain.toml
 
   lint:
     args:
