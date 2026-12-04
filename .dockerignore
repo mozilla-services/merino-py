@@ -5,7 +5,6 @@
 .coverage
 .coverage.*
 .git
-.install.stamp
 .mypy_cache
 .moon/cache
 .moon/docker

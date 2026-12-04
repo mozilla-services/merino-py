@@ -108,7 +108,7 @@ tasks:
       - /dev/GeoLite2-City-Test.mmdb
 
   test:
-    # Like the former `make test`, report combined coverage after both suites and enforce the gate.
+    # Report combined coverage after both suites and enforce the gate.
     deps:
       - coverage
 
