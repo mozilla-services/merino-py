@@ -9,6 +9,8 @@ project:
 dependsOn:
   - id: merino-common
     scope: production
+  - id: merino-ext
+    scope: production
 
 toolchains:
   default: system

@@ -1,0 +1,38 @@
+language: rust
+stack: backend
+layer: library
+
+project:
+  title: Merino Ext
+  description: Rust extensions for Merino, built into the uv workspace by maturin
+
+toolchains:
+  default: rust
+
+env:
+  CARGO_TERM_COLOR: always
+
+tasks:
+  lint:
+    # Lint the PyO3 bindings too. They sit behind the `python` feature so that the tests build
+    # without libpython.
+    args:
+      - --all-features
+
+  # The crate has no Rust integration tests (the inherited `cargo nextest --test '*'` would fail
+  # with no tests to run). The Python tests take their place: they import the module that
+  # `workspace:install` compiled, the same way Merino does.
+  integration-test:
+    script: >-
+      uv run --frozen --no-sync pytest packages/merino-ext/tests
+      --cov-reset
+      --junitxml=workspace/test-results/moon/$project/integration__results.xml
+      -o junit_suite_name=$project-integration
+    inputs:
+      - python/**/*
+      - pyproject.toml
+    deps:
+      - workspace:install
+    toolchains: system
+    options:
+      runFromWorkspaceRoot: true

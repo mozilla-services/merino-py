@@ -7,6 +7,7 @@ projects:
   hook-eye: apps/hook-eye
   embroidery: apps/embroidery
   merino-common: packages/merino-common
+  merino-ext: packages/merino-ext
   load-tests: tools/load-tests
   docs: docs
 

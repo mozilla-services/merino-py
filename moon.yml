@@ -30,6 +30,7 @@ tasks:
       - /apps/fleece/pyproject.toml
       - /apps/hook-eye/pyproject.toml
       - /packages/merino-common/pyproject.toml
+      - /packages/merino-ext/pyproject.toml
       - /tools/load-tests/pyproject.toml
     toolchains: system
     options:
