@@ -1,6 +1,6 @@
 # Local Geolocation
 
-If you are running Merino locally (e.g. via `make dev`) and need the geolocation
+If you are running Merino locally (e.g. via `moon run merino:dev`) and need the geolocation
 middleware to function, you can enable it by addding the following to your
 `development.local.toml`file:
 

@@ -7,13 +7,13 @@ This guide presumes that you know what [Merino](intro.md), are familiar with pro
 ## Running locally
 
 ```sh
-make docker-compose-up-daemon
+moon run workspace:services-up
 ```
 
 Then start the service (in debug mode):
 
 ```sh
-make dev
+moon run merino:dev
 ```
 
 By default, this sets up the server
@@ -28,10 +28,10 @@ Tear down the services with:
 
 ```sh
 # You can alternatively use
-# `make docker-compose-down-v`
+# `moon run workspace:services-down -- -v`
 # to also destroy mounted volumes, which will
 # remove any persisted data (e.g. in elasticsearch)
-make docker-compose-down
+moon run workspace:services-down
 ```
 
 <a name="setup">
@@ -58,7 +58,7 @@ The local declaration in `/dev/local_setup/elasticsearch/indices` should be kept
 
 Remember, when running locally, you will have admin rights to your Elasticsearch instance. This will NOT be the case in production.
 
-The local cluster runs on Elastic's free basic license. The multi-cluster setup for testing cross-cluster replication (CCR), `make docker-compose-up-ccr`, moves both clusters onto a 30-day trial license. For details on the CCR setup, and on resetting the trial once it expires, see [Elasticsearch in Dependencies](dev/dependencies.md#elasticsearch).
+The local cluster runs on Elastic's free basic license. The multi-cluster setup for testing cross-cluster replication (CCR), `moon run workspace:services-up-ccr`, moves both clusters onto a 30-day trial license. For details on the CCR setup, and on resetting the trial once it expires, see [Elasticsearch in Dependencies](dev/dependencies.md#elasticsearch).
 
 **_NOTE_**: Only the AirFlow job has WRITE access to ElasticSearch. The Merino `suggest` client has only READ access. All modification or alteration operations MUST be performed by the AirFlow job.
 
@@ -106,7 +106,7 @@ If otel is not configured, then any traces/metrics will be no-ops and will have 
 Locally we use environment variables and `opentelemetry-instrument` to mimic the kubernetes operator. To run the Merino application with opentelemetry enabled:
 
 ```sh
-make dev-otel
+moon run merino:dev-otel
 ```
 
 To run any [job](#jobs) with telemetry enabled, you must include the required variables and invoke `opentelemetry-instrument`, e.g.:
@@ -256,7 +256,7 @@ It's important to note that the `Manifest` is a [Pydantic BaseModel](https://doc
 
 Ensure that the following pass without error:
 
-- `make format` -- applies formatting to the python files
+- `moon run :format` -- applies lint fixes and formatting to the Python (and Rust) files
 - `moon run merino:openapi-export` -- regenerates the committed OpenAPI schema (`apps/merino/merino/data/openapi.json`). Run it after changing any endpoint, parameter, response model, or tag, and commit the result; otherwise the schema check in `moon run ':#quality'` fails.
 - `moon run ':#quality'` -- General formatting and checks to the code.
 - `moon run :test` -- validate the code operation with unit and integration tests (needs Docker). `moon run merino:unit-test -- -sx` runs unit tests only and stops on the first failure, which is useful for local testing.

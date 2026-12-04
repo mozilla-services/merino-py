@@ -18,7 +18,7 @@ These tests use the Locust framework and are triggered at the discretion of the 
 ## Local Execution
 
 Note that if you make changes to the load test code, you must stop and remove the Docker containers and networks for changes to reflect.
-Do this by running `make load-tests-clean`.
+Do this by running `moon run load-tests:clean`.
 
 Follow the steps bellow to execute the load tests locally:
 
@@ -51,7 +51,7 @@ not execute.
 
 Execute the following from the repository root:
 ```shell
-make load-tests
+moon run load-tests:start
 ```
 
 #### 3. (Optional) Host Merino Locally
@@ -61,11 +61,11 @@ repository root:
 
 - Option 1: Use the local development instance
   ```shell
-  make dev
+  moon run merino:dev
   ```
 - Option 2: Use the profiler instance
   ```shell
-  make profile
+  moon run merino:profile
   ```
 - Option 3: Use the Docker instance
   ```shell
@@ -106,7 +106,7 @@ will stop automatically.
 
 Execute the following from the repository root:
 ```shell
-make load-tests-clean
+moon run load-tests:clean
 ```
 
 ## Distributed GCP Execution - Manual Trigger

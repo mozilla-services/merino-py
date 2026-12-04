@@ -62,7 +62,7 @@ def setup_gcs_emulator(bucket_name: str, cdn_hostname: str) -> tuple[GcsUploader
     if not check_gcs_emulator_running():
         error_message = (
             "ERROR: GCS emulator is not running at localhost:4443. "
-            "Please start it with: make docker-compose-up"
+            "Please start it with: moon run workspace:services-up -- fake-gcs"
         )
         logger.error(error_message)
         sys.exit(1)

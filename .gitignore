@@ -128,9 +128,6 @@ dmypy.json
 # Pyre type checker
 .pyre/
 
-# For uv install
-.install.stamp
-
 # Moon local cache and generated Docker workspace
 .moon/cache/
 .moon/docker/

@@ -14,7 +14,8 @@ The `conftest.py` modules contain common utilities in fixtures.
 
 We have also added integration tests that use `Docker` via the `testcontainers` [library](https://testcontainers-python.readthedocs.io/en/latest/). See fixture example below.
 
-For a breakdown of fixtures in use per test, use: `make integration-test-fixtures`
+For a breakdown of fixtures in use per test, use:
+`moon run merino:integration-test -- --fixtures-per-test`
 
 ## Fixtures
 

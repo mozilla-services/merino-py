@@ -25,3 +25,29 @@ tasks:
     toolchains: system
     options:
       runFromWorkspaceRoot: true
+
+  serve:
+    description: Serve the documentation with live reload and open it in the browser
+    command:
+      - mdbook
+      - serve
+      - --open
+    toolchains: system
+    options:
+      cache: false
+      persistent: true
+      runInCI: false
+      runFromWorkspaceRoot: true
+
+  install-tools:
+    description: Install mdbook and mdbook-mermaid, at the versions CI downloads
+    command:
+      - cargo
+      - install
+      - --locked
+      - mdbook@0.4.24
+      - mdbook-mermaid@0.12.6
+    toolchains: system
+    options:
+      cache: false
+      runInCI: false

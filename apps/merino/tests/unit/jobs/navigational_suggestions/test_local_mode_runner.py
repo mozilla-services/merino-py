@@ -188,7 +188,7 @@ class TestSetupGcsEmulator:
         mock_logger.error.assert_called_once()
         error_message = mock_logger.error.call_args[0][0]
         assert "ERROR: GCS emulator is not running at localhost:4443" in error_message
-        assert "make docker-compose-up" in error_message
+        assert "moon run workspace:services-up -- fake-gcs" in error_message
 
         mock_sys_exit.assert_called_once_with(1)
 
