@@ -3,9 +3,12 @@
 import aiodogstatsd
 import asyncio
 import logging
+import os
 import semver
 import sentry_sdk
+import tempfile
 
+from pathlib import Path
 from pydantic import HttpUrl
 
 from gcloud.aio.storage import Bucket, Storage
@@ -22,8 +25,10 @@ from merino.utils import task_runner
 logger = logging.getLogger(__name__)
 
 _fetch_widgets_timeout = settings.widgets.providers.framed.fetch_widgets_timeout
+_download_file_timeout = settings.widgets.providers.framed.download_file_timeout
 
 _ASYNC_TASK_NAME_PREFIX = "widgets.framed."
+_ASYNC_TASK_NAME_SUFFIX = "#"
 
 
 class FramedWidgetsBackend:
@@ -63,7 +68,7 @@ class FramedWidgetsBackend:
         await task_runner.gather(
             wrapped_tasks,
             timeout=_fetch_widgets_timeout,
-            timeout_cb=self.metrics_timeout_handler,
+            timeout_cb=self.build_widget_response_metrics_timeout_handler,
         )
 
         # merge widgets manifest and wrapped tasks as tuples.
@@ -96,13 +101,26 @@ class FramedWidgetsBackend:
 
         return response
 
-    def metrics_timeout_handler(self, tasks: list[asyncio.Task]) -> None:
-        """Timeout handler to record metrics for timed out tasks"""
+    def build_widget_response_metrics_timeout_handler(self, tasks: list[asyncio.Task]) -> None:
+        """Timeout handler to record metrics for timed out request to get API response for a widget."""
         for task in tasks:
             widget_id = task.get_name().removeprefix(_ASYNC_TASK_NAME_PREFIX)
 
             self.metrics_client.increment(
                 "providers.widgets.framed.query.timeout", tags={"widget": widget_id}
+            )
+
+    def download_file_metrics_timeout_handler(self, tasks: list[asyncio.Task]) -> None:
+        """Timeout handler to record metrics for timed out file download."""
+        for task in tasks:
+            widget_id = (
+                task.get_name()
+                .removeprefix(_ASYNC_TASK_NAME_PREFIX)
+                .split(_ASYNC_TASK_NAME_SUFFIX, 1)[0]
+            )
+
+            self.metrics_client.increment(
+                "providers.widgets.framed.download.timeout", tags={"widget": widget_id}
             )
 
     async def _build_widget_response(self, widget: FramedWidgetGCS) -> FramedWidgetResponse | None:
@@ -166,15 +184,112 @@ class FramedWidgetsBackend:
         # TODO loop to contain promotion logic for each widget.
         return None
 
-    async def _release_exists_in_bucket(self, semver: str, bucket_name: str) -> bool:
-        """Check if the given release exists in the given bucket. Used to see if a release was already promoted."""
+    async def _process_release(
+        self, widget: FramedWidgetGCS, release: str, files: list[str]
+    ) -> tuple[str, PromotionStatus]:
+        """Attempt to promote a semver release from a quarantine bucket to a public-facing bucket."""
+        # if SHA256SUMS is missing, exit early. should be a rare edge case, but good to check.
+        if f"{release}/SHA256SUMS" not in files:
+            logger.error(f"{widget.id} release {release} missing SHA256SUMS file.")
+
+            return widget.id, "error"
+
+        # download the release to a temp dir, check all files, and, if everything looks good, upload to the public facing bucket.
+        # this "with" context will delete all files in tmpdir_name once the context ends, so we don't have to do any additional cleanup.
+        with tempfile.TemporaryDirectory() as tmpdir_name:
+            local_files = await self._download_release_files(widget, release, files, tmpdir_name)
+
+            if local_files is None:
+                return widget.id, "error"
+
+            # separate the SHA256SUMS file from the rest of the files.
+            # SHA256SUMS is a special file used for verification, and does not need to be uploaded to the public-facing bucket.
+            # sha256_file = next(f for f in local_files if f.endswith("SHA256SUMS"))
+            # release_files = [f for f in local_files if not f.endswith("SHA256SUMS")]
+
+            # very pseudo-code below, but to brainstorm remaining steps
+            #
+            # TODO: read SHA256SUMS file - probably into a list of tuples (file name / sha)
+            # sha256sums = self.readSha256Sums(sha256_file)
+            #
+            # TODO: ensure all files listed in sha256sums exist
+            # filesExist = self.sha256VerifyFileList(sha256sums, release_files)
+            #
+            # TODO: ensure all files match their SHA checksums
+            # for file in release_files:
+            #   sha_verified = self.verify_sha(sha256sums, file)
+            #
+            # TODO: if all SHAs are verified, upload each release file in a non-semver folder for "staging"
+            # for file in release_files:
+            #   uploaded = self.promote_release_file(file)
+            #
+            # TODO: if all uploads succeed, rename all uploaded files to a semver-ly named folder
+
+            # default to skipped during development
+            logger.info(f"{widget.id} release {release} - all files downloaded. Looking good.")
+            return widget.id, "skipped"
+
+    async def _download_release_files(
+        self, widget: FramedWidgetGCS, release: str, files: list[str], tmp_dir: str
+    ) -> list[str] | None:
+        """Download all release files to tmp_dir. Return local paths, or None if any download failed."""
+        wrapped_tasks = [
+            asyncio.create_task(
+                self._download_blob(
+                    bucket_name=widget.quarantine_bucket_name, blob_name=file, tmp_dir=tmp_dir
+                ),
+                name=f"{_ASYNC_TASK_NAME_PREFIX}{widget.id}{_ASYNC_TASK_NAME_SUFFIX}{file}",
+            )
+            for file in files
+        ]
+
+        await task_runner.gather(
+            wrapped_tasks,
+            timeout=_download_file_timeout,
+            timeout_cb=self.download_file_metrics_timeout_handler,
+        )
+
+        local_files: list[str] = []
+
+        # each file has a sibling task, so we can group these into tuples
+        for file, task in zip(files, wrapped_tasks):
+            if not task.done() or task.cancelled() or task.exception() is not None:
+                # if any file in the list fails to download, the process as a whole should exit, so we return None
+                logger.error(f"{widget.id} release {release} file {file} failed to download.")
+                return None
+
+            # task.result() is the return value of _download_blob - so, a local file path
+            local_files.append(task.result())
+
+        return local_files
+
+    async def _download_blob(self, bucket_name: str, blob_name: str, tmp_dir: str) -> str:
+        """Download a blob from GCS. Used for SHA verification and uploading the file to the public facing bucket."""
+        # make sure the destination directory exists.
+        # GCS file names contain the full path, e.g. "1.2.0/images/foo.png" - the below makes sure that "1.2.0" and "images" folders exist on the local file system.
+        local_path = os.path.join(tmp_dir, blob_name)
+
+        if not Path(local_path).resolve().is_relative_to(Path(tmp_dir).resolve()):
+            raise ValueError(f"Invalid local path for blob_name {blob_name}.")
+
+        os.makedirs(os.path.dirname(local_path), exist_ok=True)
+
+        await self.gcs_client.download_to_filename(
+            bucket=bucket_name, object_name=blob_name, filename=local_path
+        )
+
+        return local_path
+
+    async def _get_release_files_from_bucket(self, semver: str, bucket_name: str) -> list[str]:
+        """Get all files in the given semver folder. Used to see if a release was already promoted (public-facing bucket) and to get all files from quarantine bucket for verification."""
         bucket = Bucket(storage=self.gcs_client, name=bucket_name)
 
         # get all blobs matching the given release's semver prefix
         # the prefix must end with a slash so we don't get false positives
         blobs = await bucket.list_blobs(prefix=f"{semver}/")
 
-        return len(blobs) > 0
+        # make sure we don't return any "empty" directories
+        return [blob for blob in blobs if not blob.endswith("/")]
 
     async def get_latest_semver_from_quarantine_buckets(self) -> dict[str, str | None]:
         """Return the highest semver release in each widget's quarantine bucket, keyed by widget id.

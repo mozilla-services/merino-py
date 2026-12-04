@@ -8,6 +8,8 @@ import asyncio
 import pytest
 import logging
 
+from pathlib import Path
+
 from google.cloud.storage import Client
 from pydantic import HttpUrl
 from pytest import LogCaptureFixture
@@ -16,6 +18,7 @@ from typing import Any
 
 from merino.providers.widgets.iframed.backends.framed import (
     _ASYNC_TASK_NAME_PREFIX,
+    _ASYNC_TASK_NAME_SUFFIX,
     FramedWidgetsBackend,
 )
 from merino.providers.widgets.iframed.backends.protocol import (
@@ -186,16 +189,35 @@ class TestFetch:
         )
 
 
-class TestMetricsTimeoutHandler:
+class TestBuildWidgetResponseMetricsTimeoutHandler:
     """Test the metrics_timeout_handler function."""
 
     def test_metrics_timeout_handler(self, backend: FramedWidgetsBackend, statsd_mock):
         """Test that the handler calls metrics with the expected values."""
         task = MagicMock(spec=asyncio.Task)
         task.get_name.return_value = f"{_ASYNC_TASK_NAME_PREFIX}test2"
-        backend.metrics_timeout_handler([task])
+        backend.build_widget_response_metrics_timeout_handler([task])
         statsd_mock.increment.assert_called_once_with(
             "providers.widgets.framed.query.timeout", tags={"widget": "test2"}
+        )
+
+
+class TestDownloadFileMetricsTimeoutHandler:
+    """Test the download_file_metrics_timeout_handler function."""
+
+    def test_download_file_metrics_timeout_handler(
+        self, backend: FramedWidgetsBackend, statsd_mock
+    ) -> None:
+        """Verify only the widget id is tagged, even if the file path contains the suffix."""
+        task = MagicMock(spec=asyncio.Task)
+        task.get_name.return_value = (
+            f"{_ASYNC_TASK_NAME_PREFIX}test1{_ASYNC_TASK_NAME_SUFFIX}1.0.0/a#b.js"
+        )
+
+        backend.download_file_metrics_timeout_handler([task])
+
+        statsd_mock.increment.assert_called_once_with(
+            "providers.widgets.framed.download.timeout", tags={"widget": "test1"}
         )
 
 
@@ -430,3 +452,189 @@ class TestGetHighestSemver:
         valid_releases = {"3.4.5-pre.2+build.4/", "2.4.5+build.5/", "2.3.5-0.1.2/"}
 
         assert backend.get_highest_semver(valid_releases) is None
+
+
+class TestDownloadBlob:
+    """Test the _download_blob function."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "blob_name",
+        ["1.0.0/../../haxx.html", "../haxx.html", "/etc/passwd"],
+        ids=["nested_traversal", "root_traversal", "absolute_path"],
+    )
+    async def test_raises_when_path_escapes_tmp_dir(
+        self, backend: FramedWidgetsBackend, tmp_path: Path, blob_name: str
+    ) -> None:
+        """Verify blob names resolving outside tmp_dir raise and are never downloaded."""
+        gcs_client = MagicMock()
+        gcs_client.download_to_filename = AsyncMock()
+
+        with patch.object(backend, "gcs_client", gcs_client):
+            with pytest.raises(ValueError, match="Invalid local path"):
+                await backend._download_blob(
+                    bucket_name="test quarantine bucket 1",
+                    blob_name=blob_name,
+                    tmp_dir=str(tmp_path),
+                )
+
+        gcs_client.download_to_filename.assert_not_called()
+
+
+class TestDownloadReleaseFiles:
+    """Test the _download_release_files function."""
+
+    FILES = ["1.0.0/SHA256SUMS", "1.0.0/index.html"]
+
+    @pytest.mark.asyncio
+    async def test_downloads_all_files(
+        self, backend: FramedWidgetsBackend, tmp_path: Path
+    ) -> None:
+        """Verify every file is downloaded from the quarantine bucket."""
+
+        async def fake_download(bucket_name: str, blob_name: str, tmp_dir: str) -> str:
+            return f"{tmp_dir}/{blob_name}"
+
+        with patch.object(backend, "_download_blob", side_effect=fake_download) as download:
+            result = await backend._download_release_files(
+                widget=WIDGET_MANIFEST[0], release="1.0.0", files=self.FILES, tmp_dir=str(tmp_path)
+            )
+
+        # should return all the files at a local path
+        assert result == list(map(lambda file: f"{str(tmp_path)}/{file}", self.FILES))
+        assert download.call_count == 2
+        assert all(
+            c.kwargs["bucket_name"] == "test quarantine bucket 1" for c in download.call_args_list
+        )
+
+    @pytest.mark.asyncio
+    async def test_error_when_download_times_out(
+        self, backend: FramedWidgetsBackend, tmp_path: Path, statsd_mock, caplog: LogCaptureFixture
+    ) -> None:
+        """A download exceeding the timeout should fail the release and record a metric."""
+        caplog.set_level(logging.ERROR)
+
+        # make sure SHA256SUMS succeeds, but index.html exceeds the patched timeout value (which is 0.01 below)
+        async def slow_download(bucket_name: str, blob_name: str, tmp_dir: str) -> str:
+            if blob_name.endswith("index.html"):
+                # don't love sleep-based test conditions, but...
+                await asyncio.sleep(1)
+
+            return f"{tmp_dir}/{blob_name}"
+
+        with (
+            patch("merino.providers.widgets.iframed.backends.framed._download_file_timeout", 0.01),
+            patch.object(backend, "_download_blob", new=slow_download),
+        ):
+            result = await backend._download_release_files(
+                widget=WIDGET_MANIFEST[0], release="1.0.0", files=self.FILES, tmp_dir=str(tmp_path)
+            )
+
+        assert result is None
+        statsd_mock.increment.assert_called_once_with(
+            "providers.widgets.framed.download.timeout", tags={"widget": "test1"}
+        )
+        assert "1.0.0/index.html failed to download" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_error_when_download_raises(
+        self, backend: FramedWidgetsBackend, tmp_path: Path, caplog: LogCaptureFixture
+    ) -> None:
+        """A download raising an exception should fail the release without crashing."""
+        caplog.set_level(logging.ERROR)
+
+        # make sure the index.html file download fails, but the SHA256SUMS file succeeds
+        async def failing_download(bucket_name: str, blob_name: str, tmp_dir: str) -> str:
+            if blob_name.endswith("index.html"):
+                raise Exception("oh no!")
+
+            return f"{tmp_dir}/{blob_name}"
+
+        with patch.object(backend, "_download_blob", new=failing_download):
+            result = await backend._download_release_files(
+                widget=WIDGET_MANIFEST[0], release="1.0.0", files=self.FILES, tmp_dir=str(tmp_path)
+            )
+
+        assert result is None
+        assert "1.0.0/index.html failed to download" in caplog.text
+
+
+class TestProcessRelease:
+    """Test the _process_release function."""
+
+    FILES = ["1.0.0/SHA256SUMS", "1.0.0/index.html"]
+
+    @pytest.mark.asyncio
+    async def test_error_when_sha256sums_missing(
+        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
+    ) -> None:
+        """Verify the release errors early when SHA256SUMS is missing."""
+        caplog.set_level(logging.ERROR)
+
+        with patch.object(backend, "_download_release_files", new_callable=AsyncMock) as download:
+            result = await backend._process_release(
+                widget=WIDGET_MANIFEST[0], release="1.0.0", files=["1.0.0/index.html"]
+            )
+
+        assert result == ("test1", "error")
+        download.assert_not_called()
+        assert "missing SHA256SUMS" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_file_downloads_succeed(self, backend: FramedWidgetsBackend) -> None:
+        """Verify result when file downloading succeeds."""
+
+        async def fake_download(
+            widget: FramedWidgetGCS, release: str, files: list[str], tmp_dir: str
+        ) -> list[str] | None:
+            return self.FILES
+
+        with patch.object(
+            backend, "_download_release_files", side_effect=fake_download
+        ) as download:
+            result = await backend._process_release(
+                widget=WIDGET_MANIFEST[0], release="1.0.0", files=self.FILES
+            )
+
+        # temporary result check while dev is in progress - will need to be updated later
+        assert result == ("test1", "skipped")
+        assert download.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_file_downloads_fail(
+        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
+    ) -> None:
+        """Verify result when download files fails."""
+        caplog.set_level(logging.ERROR)
+
+        async def fake_download(
+            widget: FramedWidgetGCS, release: str, files: list[str], tmp_dir: str
+        ) -> list[str] | None:
+            return None
+
+        with (
+            patch.object(backend, "_download_release_files", new=fake_download),
+        ):
+            result = await backend._process_release(
+                widget=WIDGET_MANIFEST[0], release="1.0.0", files=self.FILES
+            )
+
+        assert result == ("test1", "error")
+
+    @pytest.mark.asyncio
+    async def test_error_when_sha256sums_not_in_release_root(
+        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
+    ) -> None:
+        """Verify a SHA256SUMS file outside the release root does not count."""
+        caplog.set_level(logging.ERROR)
+
+        with patch.object(backend, "_download_release_files", new_callable=AsyncMock) as download:
+            result = await backend._process_release(
+                widget=WIDGET_MANIFEST[0],
+                release="1.0.0",
+                files=["1.0.0/images/SHA256SUMS", "1.0.0/index.html"],
+            )
+
+        assert result == ("test1", "error")
+        download.assert_not_called()
+        assert "missing SHA256SUMS" in caplog.text
