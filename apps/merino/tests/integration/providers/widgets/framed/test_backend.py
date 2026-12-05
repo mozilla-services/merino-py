@@ -5,9 +5,12 @@
 """Integration tests for the Framed Widgets backend."""
 
 import pytest
+import os
 
+from pathlib import Path
 from pydantic import HttpUrl
 
+from aiohttp import ClientResponseError
 from gcloud.aio.storage import Storage
 from google.cloud.storage import Bucket, Client
 from unittest.mock import MagicMock, patch
@@ -234,21 +237,69 @@ class TestReleaseExistsInBucket:
     """Tests against the _release_exists_in_bucket function."""
 
     @pytest.mark.asyncio
-    async def test_returns_true_when_release_exists(self, backend: FramedWidgetsBackend) -> None:
-        """Verify True is returned if any files in the bucket match the release prefix."""
-        result = await backend._release_exists_in_bucket(
+    async def test_returns_non_empty_list_when_release_exists(
+        self, backend: FramedWidgetsBackend
+    ) -> None:
+        """Verify files are returned if any in the bucket match the release prefix."""
+        result = await backend._get_release_files_from_bucket(
             semver=RELEASES[0], bucket_name=BUCKET_NAME
         )
 
-        assert result
+        assert len(result) > 0
 
     @pytest.mark.asyncio
-    async def test_returns_false_when_release_does_not_exist(
+    async def test_returns_empty_list_when_release_does_not_exist(
         self, backend: FramedWidgetsBackend
     ) -> None:
-        """Verify False is returned if no files in the bucket match the release prefix."""
-        result = await backend._release_exists_in_bucket(
+        """Verify no files are returned if none in the bucket match the release prefix."""
+        result = await backend._get_release_files_from_bucket(
             semver=f"{RELEASES[0]}123", bucket_name=BUCKET_NAME
         )
 
-        assert not result
+        assert len(result) == 0
+
+
+class TestDownloadBlob:
+    """Tests against the _download_blob function."""
+
+    @pytest.mark.asyncio
+    async def test_downloads_blob_to_tmp_dir(
+        self, backend: FramedWidgetsBackend, tmp_path: Path
+    ) -> None:
+        """Verify the blob is written to tmp_dir/blob_name."""
+        # this file is generated in the fixture above
+        blob_name = f"{RELEASES[0]}/index.html"
+
+        local_path = await backend._download_blob(
+            bucket_name=BUCKET_NAME, blob_name=blob_name, tmp_dir=str(tmp_path)
+        )
+
+        assert local_path == os.path.join(tmp_path, blob_name)
+
+    @pytest.mark.asyncio
+    async def test_creates_nested_directories(
+        self, backend: FramedWidgetsBackend, framed_bucket: Bucket, tmp_path: Path
+    ) -> None:
+        """Verify full path (e.g. 1.2.0/images/) is created locally."""
+        # put a new file in the bucket
+        blob_name = f"{RELEASES[0]}/images/foo.png"
+        framed_bucket.blob(blob_name).upload_from_string(b"png", content_type="image/png")
+
+        local_path = await backend._download_blob(
+            bucket_name=BUCKET_NAME, blob_name=blob_name, tmp_dir=str(tmp_path)
+        )
+
+        assert (tmp_path / RELEASES[0] / "images").is_dir()
+        assert local_path == os.path.join(tmp_path, blob_name)
+
+    @pytest.mark.asyncio
+    async def test_raises_when_blob_missing(
+        self, backend: FramedWidgetsBackend, tmp_path: Path
+    ) -> None:
+        """Verify a missing blob raises, so _process_release can treat it as a failure."""
+        with pytest.raises(ClientResponseError):
+            await backend._download_blob(
+                bucket_name=BUCKET_NAME,
+                blob_name=f"{RELEASES[0]}/ope.html",
+                tmp_dir=str(tmp_path),
+            )
