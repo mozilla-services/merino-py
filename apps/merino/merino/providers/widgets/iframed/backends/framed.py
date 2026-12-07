@@ -4,6 +4,7 @@ import aiodogstatsd
 import asyncio
 import logging
 import os
+import re
 import semver
 import sentry_sdk
 import tempfile
@@ -295,6 +296,12 @@ class FramedWidgetsBackend:
         # make sure we don't return any "empty" directories
         return [blob for blob in blobs if not blob.endswith("/")]
 
+    async def _get_sha256sums(self, semver: str, bucket_name: str) -> list[tuple[str, str]]:
+        """Download the SHA256SUMS file for the given release and parse it."""
+        # the SHA256SUMS file will always be at the root of the release
+        data: bytes = await self.gcs_client.download(bucket_name, f"{semver}/SHA256SUMS")
+        return FramedWidgetsBackend.parse_sha256sums(data.decode("utf-8"))
+
     async def get_latest_semver_from_quarantine_buckets(self) -> dict[str, str | None]:
         """Return the highest semver release in each widget's quarantine bucket, keyed by widget id.
 
@@ -354,3 +361,61 @@ class FramedWidgetsBackend:
             raise ValueError("Cannot build public URL for widget - host or semver is missing.")
 
         return HttpUrl(f"https://{cdn_host}/{semver}/index.html")
+
+    @staticmethod
+    def parse_sha256sums(contents: str) -> list[tuple[str, str]]:
+        """Parse SHA256SUMS contents into a list of (sha256_hash, file_path) tuples.
+
+        Line expectation is a 64 char hash, spaces, then file path - OR - hash, spaces, *path for
+        binary mode files. Raises a ValueError on a malformed line.
+        """
+        entries: list[tuple[str, str]] = []
+
+        for line_number, line in enumerate(contents.splitlines(), start=1):
+            line = line.strip()
+
+            if not line:
+                continue
+
+            # split on the first whitespace only; paths may contain spaces
+            parts = line.split(maxsplit=1)
+
+            if len(parts) != 2:
+                # the robot said we should have the !r operator to display UTF-8 chars for debugging. sure.
+                raise ValueError(f"Malformed SHA256SUMS line {line_number}: {line!r}")
+
+            file_hash, file_path = parts
+
+            # probably never will come up, but strip the binary-mode marker just in case
+            file_path = file_path.removeprefix("*")
+
+            # make sure the hash is 64 chars, and that each char is alphanumeric
+            if len(file_hash) != 64 or not re.fullmatch(r"[0-9a-fA-F]{64}", file_hash):
+                raise ValueError(f"Invalid SHA256 hash on line {line_number}: {file_hash!r}")
+
+            entries.append((file_hash.lower(), file_path))
+
+        return entries
+
+    @staticmethod
+    def verify_release_completeness(
+        parsed_sha256: list[tuple[str, str]], files_from_gcs: list[str], release: str
+    ) -> bool:
+        """Verify all files in the parsed SHA256SUMS file were returned from/found in the GCS quarantine bucket."""
+        # build a set of expected paths from the SHA256SUMS file
+        expected_paths = {path for _, path in parsed_sha256}
+
+        # double check the SHA256SUMS file was parsed and contained data
+        if not expected_paths:
+            return False
+
+        # build a set of actual paths returned from GCS
+        # the `not file.endswith` is a double check, but doesn't hurt here
+        actual_paths = {
+            file.removeprefix(f"{release}/") for file in files_from_gcs if not file.endswith("/")
+        }
+
+        # the list from GCS will include the SHA256SUMS file, so remove it from the set
+        actual_paths.discard("SHA256SUMS")
+
+        return actual_paths == expected_paths

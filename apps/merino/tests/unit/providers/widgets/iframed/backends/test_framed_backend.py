@@ -10,7 +10,7 @@ import logging
 
 from pathlib import Path
 
-from google.cloud.storage import Client
+from gcloud.aio.storage import Storage
 from pydantic import HttpUrl
 from pytest import LogCaptureFixture
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -25,6 +25,12 @@ from merino.providers.widgets.iframed.backends.protocol import (
     FramedWidgetGCS,
     FramedWidgetResponse,
 )
+
+SHA256SUMS_FIXTURE_PATH = Path("apps/merino/tests/data/widgets/framed/SHA256SUMS")
+
+# fake SHA hashes used to mock contents of a SHA256SUMS file
+SHA_HASH_A = "a" * 64
+SHA_HASH_B = "b" * 64
 
 
 WIDGET_MANIFEST = [
@@ -48,14 +54,14 @@ WIDGET_MANIFEST = [
 
 
 @pytest.fixture(name="gcs_client_mock")
-def fixture_gcs_client_mock() -> Client:
-    """Return a mock GCS Client."""
-    return MagicMock(spec=Client)
+def fixture_gcs_client_mock() -> Storage:
+    """Return a mock GCS Storage client."""
+    return MagicMock(spec=Storage)
 
 
 @pytest.fixture(name="backend")
 def fixture_backend(
-    gcs_client_mock: Client,
+    gcs_client_mock: Storage,
     statsd_mock,
 ) -> FramedWidgetsBackend:
     """Return a FramedBackend instance for testing."""
@@ -640,3 +646,156 @@ class TestProcessRelease:
         assert result == ("test1", "error")
         download.assert_not_called()
         assert "missing SHA256SUMS" in caplog.text
+
+
+class TestGetSha256sums:
+    """Test the _get_sha256sums function."""
+
+    @pytest.mark.asyncio
+    async def test_downloads_and_parses(self, backend: FramedWidgetsBackend) -> None:
+        """Verify the SHA256SUMS file is downloaded from the release root and parsed."""
+        contents = SHA256SUMS_FIXTURE_PATH.read_bytes()
+        # backend.gcs_client.download = AsyncMock(return_value=contents)
+
+        with patch.object(backend.gcs_client, "download", new=AsyncMock()) as download:
+            download.return_value = contents
+            result = await backend._get_sha256sums("1.2.0", "quarantine-bucket")
+
+            download.assert_awaited_once_with("quarantine-bucket", "1.2.0/SHA256SUMS")
+
+        assert result == FramedWidgetsBackend.parse_sha256sums(contents.decode("utf-8"))
+        assert len(result) > 0
+
+    @pytest.mark.asyncio
+    async def test_raises_when_download_fails(self, backend: FramedWidgetsBackend) -> None:
+        """Verify download errors propagate to the caller."""
+        # backend.gcs_client.download = AsyncMock(side_effect=RuntimeError("404"))
+
+        with patch.object(
+            backend.gcs_client, "download", new=AsyncMock(side_effect=RuntimeError("404"))
+        ):
+            with pytest.raises(RuntimeError):
+                await backend._get_sha256sums("1.2.0", "quarantine-bucket")
+
+
+class TestParseSha256sums:
+    """Test the static parse_sha256sums function."""
+
+    def test_parses_fixture_file(self) -> None:
+        """Verify every non-empty line of the fixture file is parsed."""
+        contents = SHA256SUMS_FIXTURE_PATH.read_text(encoding="utf-8")
+        non_empty_lines = [line for line in contents.splitlines() if line.strip()]
+
+        result = FramedWidgetsBackend.parse_sha256sums(contents)
+
+        assert len(result) == len(non_empty_lines)
+
+        # spot check a couple lines from the fixture
+        assert result[0] == (
+            "2b9260ca4a3c3fd2fb962be7af0cab84bf6b80dbb7a96566b70d05cf2cf53297",
+            "assets/index-ByHKHqWY.js",
+        )
+        assert (
+            "d1702054e4a5017eb7f72655d20cf920b151cee996e825142d5ebcbb91e14957",
+            "data.json",
+        ) in result
+
+    @pytest.mark.parametrize(
+        ("contents", "expected"),
+        [
+            (f"{SHA_HASH_A}  index.html", [(SHA_HASH_A, "index.html")]),
+            (f"{SHA_HASH_A} *index.html", [(SHA_HASH_A, "index.html")]),
+            (f"{SHA_HASH_A.upper()}  index.html", [(SHA_HASH_A, "index.html")]),
+            (f"{SHA_HASH_A}  my file.png", [(SHA_HASH_A, "my file.png")]),
+            (
+                f"\n{SHA_HASH_A}  index.html\n\n   \n{SHA_HASH_B}  assets/app.js\n",
+                [(SHA_HASH_A, "index.html"), (SHA_HASH_B, "assets/app.js")],
+            ),
+            ("", []),
+        ],
+        ids=[
+            "text-mode",
+            "binary-mode",
+            "uppercase-hash",
+            "path-with-space",
+            "blank-lines",
+            "empty",
+        ],
+    )
+    def test_valid_contents(self, contents: str, expected: list[tuple[str, str]]) -> None:
+        """Verify valid SHA256SUMS contents are parsed into (hash, path) tuples."""
+        assert FramedWidgetsBackend.parse_sha256sums(contents) == expected
+
+    @pytest.mark.parametrize(
+        ("contents", "match"),
+        [
+            (SHA_HASH_A, "Malformed SHA256SUMS line 1"),
+            (f"{SHA_HASH_A}  index.html\n{'a' * 63}  app.js", "Invalid SHA256 hash on line 2"),
+            (f"{'g' * 64}  index.html", "Invalid SHA256 hash on line 1"),
+        ],
+        ids=["missing-path", "short-hash", "non-hex-hash"],
+    )
+    def test_invalid_contents_raise(self, contents: str, match: str) -> None:
+        """Verify malformed lines raise a ValueError."""
+        with pytest.raises(ValueError, match=match):
+            FramedWidgetsBackend.parse_sha256sums(contents)
+
+
+class TestVerifyReleaseCompleteness:
+    """Test the static verify_release_completeness function."""
+
+    def test_happy_path(self) -> None:
+        """Verify a GCS listing matching the fixture SHA256SUMS file returns True."""
+        parsed = FramedWidgetsBackend.parse_sha256sums(
+            SHA256SUMS_FIXTURE_PATH.read_text(encoding="utf-8")
+        )
+
+        # create a file entry for each line in the fixture, adding a SHA256SUMS file to better mirror an actual GCS response
+        files = [f"1.2.0/{path}" for _, path in parsed] + ["1.2.0/SHA256SUMS"]
+
+        assert FramedWidgetsBackend.verify_release_completeness(parsed, files, "1.2.0") is True
+
+    @pytest.mark.parametrize(
+        ("files", "expected"),
+        [
+            (["1.2.0/index.html", "1.2.0/assets/app.js"], True),
+            (
+                [
+                    "1.2.0/",  # should be ignored
+                    "1.2.0/assets/",  # should be ignored
+                    "1.2.0/SHA256SUMS",  # will be manually removed
+                    "1.2.0/index.html",
+                    "1.2.0/assets/app.js",
+                ],
+                True,
+            ),
+            (["1.2.0/index.html", "1.2.0/SHA256SUMS"], False),  # missing assets/app.js
+            (
+                ["1.2.0/index.html", "1.2.0/assets/app.js", "1.2.0/extra.js"],
+                False,
+            ),  # has an extra file
+            ([], False),  # empty list from GCS
+        ],
+        ids=["complete", "ignores-folders-and-sha256sums", "missing-file", "extra-file", "empty"],
+    )
+    def test_completeness(self, files: list[str], expected: bool) -> None:
+        """Verify files listed in SHA256SUMS are compared against the GCS listing."""
+        parsed = [(SHA_HASH_A, "index.html"), (SHA_HASH_B, "assets/app.js")]
+
+        assert FramedWidgetsBackend.verify_release_completeness(parsed, files, "1.2.0") is expected
+
+    def test_strips_release_prefix_only(self) -> None:
+        """Verify file names starting with release characters are not over-stripped."""
+        parsed = [(SHA_HASH_A, "1-logo.png")]
+
+        assert (
+            FramedWidgetsBackend.verify_release_completeness(parsed, ["1.2.0/1-logo.png"], "1.2.0")
+            is True
+        )
+
+    def test_empty_manifest_is_incomplete(self) -> None:
+        """Verify an empty SHA256SUMS manifest returns False."""
+        assert (
+            FramedWidgetsBackend.verify_release_completeness([], ["1.2.0/index.html"], "1.2.0")
+            is False
+        )
