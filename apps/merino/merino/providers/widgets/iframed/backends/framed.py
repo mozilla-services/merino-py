@@ -12,6 +12,7 @@ import sentry_sdk
 import tempfile
 
 from pathlib import Path
+from typing import Any
 from pydantic import HttpUrl
 
 from gcloud.aio.storage import Bucket, Storage
@@ -32,6 +33,7 @@ _download_release_timeout = settings.widgets.providers.framed.download_release_t
 _fetch_widgets_timeout = settings.widgets.providers.framed.fetch_widgets_timeout
 _wiz_client_id = settings.widgets.providers.framed.wiz_client_id
 _wiz_client_secret = settings.widgets.providers.framed.wiz_client_secret
+_wiz_scan_timeout = settings.widgets.providers.framed.wiz_scan_timeout
 
 _ASYNC_TASK_NAME_PREFIX = "widgets.framed."
 _ASYNC_TASK_NAME_SUFFIX = "#"
@@ -208,6 +210,14 @@ class FramedWidgetsBackend:
             if local_files is None:
                 return widget.id, "error"
 
+            # scan the downloaded release with Wiz. wiz_scan logs and reports any failure to Sentry.
+            if not await self.wiz_scan(
+                local_directory=os.path.join(tmpdir_name, release),
+                widget_id=widget.id,
+                release=release,
+            ):
+                return widget.id, "error"
+
             # separate the SHA256SUMS file from the rest of the files.
             # SHA256SUMS is a special file used for verification, and does not need to be uploaded to the public-facing bucket.
             # sha256_file = next(f for f in local_files if f.endswith("SHA256SUMS"))
@@ -336,7 +346,17 @@ class FramedWidgetsBackend:
         return result
 
     async def wiz_scan(self, local_directory: str, widget_id: str, release: str) -> bool:
-        """Scan the given local directory with Wiz and return True (success) or False (failure)."""
+        """Scan the given local directory with Wiz and return True (success) or False (failure).
+
+        Any failure - missing credentials, the CLI failing to run or timing out, unparseable
+        output, or a scan that doesn't pass all checks - is logged and sent to Sentry.
+        """
+        if not _wiz_client_id or not _wiz_client_secret:
+            FramedWidgetsBackend._report_wiz_failure(
+                widget_id, release, "Wiz credentials are not configured"
+            )
+            return False
+
         args = FramedWidgetsBackend.build_wiz_args(
             local_directory=local_directory, widget_id=widget_id, release=release
         )
@@ -348,23 +368,105 @@ class FramedWidgetsBackend:
             "WIZ_CLIENT_SECRET": _wiz_client_secret,
         }
 
-        # VERIFY THE BELOW - VERY WIP
-        process = await asyncio.create_subprocess_exec(
-            *args, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-        )
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *args, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            )
+        except OSError as ex:
+            # e.g. the Wiz CLI isn't installed at the expected path
+            FramedWidgetsBackend._report_wiz_failure(
+                widget_id, release, "Wiz CLI failed to start", exception=ex
+            )
+            return False
 
-        output, error = await process.communicate()
+        try:
+            output, error = await asyncio.wait_for(
+                process.communicate(), timeout=_wiz_scan_timeout
+            )
+        except TimeoutError:
+            # make sure a hung scan doesn't outlive this iteration
+            process.kill()
+            await process.wait()
+            FramedWidgetsBackend._report_wiz_failure(widget_id, release, "Wiz scan timed out")
+            return False
 
-        # need to try/catch this
-        wiz_json = json.loads(output)
+        try:
+            wiz_json = json.loads(output)
+        except ValueError:
+            # stderr is the most useful debugging info when there's no JSON to parse
+            FramedWidgetsBackend._report_wiz_failure(
+                widget_id,
+                release,
+                "Wiz scan output was not valid JSON",
+                context={
+                    "returncode": process.returncode,
+                    "stderr": error.decode("utf-8", errors="replace")[-1000:],
+                },
+            )
+            return False
 
-        return False
+        if not FramedWidgetsBackend.check_wiz_scan(wiz_json):
+            FramedWidgetsBackend._report_wiz_failure(
+                widget_id,
+                release,
+                "Wiz scan did not pass",
+                context=FramedWidgetsBackend.summarize_wiz_scan(wiz_json),
+            )
+            return False
+
+        logger.info(f"{widget_id} release {release} passed Wiz scan.")
+        return True
+
+    @staticmethod
+    def _report_wiz_failure(
+        widget_id: str,
+        release: str,
+        reason: str,
+        context: dict[str, Any] | None = None,
+        exception: Exception | None = None,
+    ) -> None:
+        """Log a failed Wiz scan and send it to Sentry."""
+        details = {"id": widget_id, "release": release, "reason": reason, **(context or {})}
+
+        logger.error("Framed widget release failed Wiz scan", extra=details)
+
+        if exception is not None:
+            sentry_sdk.capture_exception(exception)
+        else:
+            sentry_sdk.capture_message(
+                f"{widget_id} release {release} failed Wiz scan: {reason}",
+                level="error",
+                scope=lambda scope: scope.set_context("wiz scan failure", details),
+            )
+
+    @staticmethod
+    def summarize_wiz_scan(wiz_json: Any) -> dict[str, Any]:
+        """Pull the fields checked by check_wiz_scan out of the Wiz output, for logging/Sentry.
+
+        The full output can be large, so only the relevant fields are kept. Missing fields map
+        to None.
+        """
+        # json.loads can return any JSON value, e.g. a list - treat anything but an object as empty.
+        if not isinstance(wiz_json, dict):
+            wiz_json = {}
+
+        # fall back to an empty dict at each level so a missing section doesn't raise.
+        status = wiz_json.get("status") or {}
+        analytics = (wiz_json.get("result") or {}).get("analytics") or {}
+        malware = analytics.get("malware") or {}
+
+        return {
+            "state": status.get("state"),
+            "verdict": status.get("verdict"),
+            "malware_count": malware.get("totalCount"),
+            "files_scanned_count": analytics.get("filesScannedCount"),
+        }
 
     @staticmethod
     def build_wiz_args(local_directory: str, widget_id: str, release: str) -> list[str]:
         """Build the Wiz CLI arguments."""
         return [
-            # this is where Wiz CLI is downloaded in the Docker image
+            # this is where Wiz CLI is downloaded in the Docker image.
             "/usr/local/bin/wizcli",
             "scan",
             "dir",
@@ -378,19 +480,29 @@ class FramedWidgetsBackend:
         ]
 
     @staticmethod
-    def check_wiz_scan(wiz_json: dict) -> bool:
-        """Perform necessary checks on the results of the Wiz scan."""
+    def check_wiz_scan(wiz_json: Any) -> bool:
+        """Perform necessary checks on the results of the Wiz scan.
+
+        Returns False if any check fails, or if the output is missing an expected field.
+        """
         # parse result_json for the following:
         # see https://mozilla-hub.atlassian.net/browse/HNT-4231?focusedCommentId=1971512
         # - status.state == "SUCCESS"
         # - status.verdict == "PASSED_BY_POLICY"
         # - result.analytics.malware.totalCount == 0
         # - result.analytics.filesScannedCount > 0
+        summary = FramedWidgetsBackend.summarize_wiz_scan(wiz_json)
+        malware_count = summary["malware_count"]
+        files_scanned_count = summary["files_scanned_count"]
+
         return (
-            wiz_json["status"]["state"] == "SUCCESSS"
-            and wiz_json["status"]["verdict"] == "PASSED_BY_POLICY"
-            and wiz_json["result"]["analytics"]["malware"]["totalCount"] == 0
-            and wiz_json["result"]["analytics"]["filesScannedCount"] > 0
+            summary["state"] == "SUCCESS"
+            and summary["verdict"] == "PASSED_BY_POLICY"
+            # make sure the counts are numbers, so a missing field can never pass.
+            and isinstance(malware_count, int)
+            and malware_count == 0
+            and isinstance(files_scanned_count, int)
+            and files_scanned_count > 0
         )
 
     @staticmethod
