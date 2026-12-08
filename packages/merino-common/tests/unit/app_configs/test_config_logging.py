@@ -4,6 +4,7 @@
 
 """Unit tests for the config_logging.py module."""
 
+import json
 import logging
 from typing import Any
 
@@ -21,19 +22,21 @@ def restore_logger_disabled_state() -> Any:
     silently disables loggers created elsewhere during collection and breaks unrelated
     tests that rely on caplog. The config names ``merino_common``, so the shared modules
     are safe; anything outside the configured namespaces (third-party loggers, test
-    modules) is not.
+    modules) is not. It also restores each logger's level, because configuring with a high
+    level (e.g. CRITICAL) would otherwise silence ``caplog`` in unrelated tests.
     """
     logger_dict = logging.root.manager.loggerDict
     snapshot = {
-        name: logger.disabled
+        name: (logger.disabled, logger.level)
         for name, logger in logger_dict.items()
         if isinstance(logger, logging.Logger)
     }
     yield
-    for name, disabled in snapshot.items():
+    for name, (disabled, level) in snapshot.items():
         logger = logger_dict.get(name)
         if isinstance(logger, logging.Logger):
             logger.disabled = disabled
+            logger.setLevel(level)
 
 
 def test_configure_logging_invalid_format() -> None:
@@ -162,3 +165,79 @@ def test_configure_logging_uses_provided_logger_name() -> None:
     log_manager: Any = logging.root.manager
     assert "merino_fleece" in log_manager.loggerDict
     assert log_manager.loggerDict["merino_fleece"].handlers[0].name == "console-mozlog"
+
+
+def _log_uvicorn_exception() -> None:
+    """Log an exception the way uvicorn does for an uncaught request error."""
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        logging.getLogger("uvicorn.error").error("Exception in ASGI application", exc_info=True)
+
+
+@pytest.mark.parametrize(
+    ("log_format", "expected_handler"),
+    [("mozlog", "uvicorn-error-mozlog"), ("pretty", "uvicorn-error-handler")],
+    ids=["mozlog", "pretty"],
+)
+def test_uvicorn_error_handler_assigned(log_format: str, expected_handler: str) -> None:
+    """uvicorn.error is structured for mozlog and stays plain text for local pretty logs."""
+    configure_logging(
+        log_format=log_format,
+        level="INFO",
+        can_propagate=False,
+        current_env="development",
+        logger_name="merino",
+    )
+
+    uvicorn_logger = logging.getLogger("uvicorn.error")
+    assert [handler.name for handler in uvicorn_logger.handlers] == [expected_handler]
+    assert uvicorn_logger.propagate is False
+
+
+def test_uvicorn_exception_is_one_structured_entry(capsys: pytest.CaptureFixture[str]) -> None:
+    """An uncaught request exception is logged as a single JSON line, not one per traceback line.
+
+    A plain-text traceback is multi-line, and GKE turns every stderr line into its own log
+    entry. The JSON formatter keeps the whole traceback inside one `Fields.traceback` string.
+    """
+    configure_logging(
+        log_format="mozlog",
+        level="INFO",
+        can_propagate=False,
+        current_env="development",
+        logger_name="merino",
+    )
+
+    _log_uvicorn_exception()
+
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1
+    entry = json.loads(lines[0])
+    assert entry["Type"] == "uvicorn.error"
+    assert entry["Logger"] == "merino"
+    assert entry["severity"] == 500
+    assert entry["Fields"]["msg"] == "Exception in ASGI application"
+    assert entry["Fields"]["error"] == "ValueError('boom')"
+    # The whole multi-line traceback lives inside this one string.
+    traceback = entry["Fields"]["traceback"]
+    assert "\n" in traceback
+    assert "in _log_uvicorn_exception" in traceback
+    assert "ValueError('boom')" in traceback
+
+
+def test_uvicorn_exception_survives_a_higher_global_level(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The uvicorn.error handler is fixed at ERROR, so a high global level can't drop it."""
+    configure_logging(
+        log_format="mozlog",
+        level="CRITICAL",
+        can_propagate=False,
+        current_env="development",
+        logger_name="merino",
+    )
+
+    _log_uvicorn_exception()
+
+    assert len(capsys.readouterr().out.splitlines()) == 1
