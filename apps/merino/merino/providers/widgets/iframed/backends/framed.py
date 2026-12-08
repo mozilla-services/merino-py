@@ -2,6 +2,7 @@
 
 import aiodogstatsd
 import asyncio
+import hashlib
 import logging
 import os
 import re
@@ -218,8 +219,9 @@ class FramedWidgetsBackend:
             # filesExist = self.sha256VerifyFileList(sha256sums, release_files)
             #
             # TODO: ensure all files match their SHA checksums
-            # for file in release_files:
-            #   sha_verified = self.verify_sha(sha256sums, file)
+            # checksums_verified = self.verify_release_checksums(
+            #     sha256sums, release_files, os.path.join(tmpdir_name, release), widget.id, release
+            # )
             #
             # TODO: if all SHAs are verified, upload each release file in a non-semver folder for "staging"
             # for file in release_files:
@@ -419,3 +421,63 @@ class FramedWidgetsBackend:
         actual_paths.discard("SHA256SUMS")
 
         return actual_paths == expected_paths
+
+    @staticmethod
+    def verify_release_checksums(
+        parsed_sha256: list[tuple[str, str]],
+        local_files: list[str],
+        release_dir: str,
+        widget_id: str,
+        release: str,
+    ) -> bool:
+        """Verify each downloaded release file's SHA256 hash matches its entry in SHA256SUMS.
+
+        `local_files` are paths on the local file system, and `release_dir` is the local root of
+        the release (paths in SHA256SUMS are relative to it). All files are checked so every
+        failure is reported together. Returns False, and reports to Sentry, if any file is not
+        listed in SHA256SUMS, cannot be read, or has a mismatched hash.
+        """
+        expected_hashes = {path: file_hash for file_hash, path in parsed_sha256}
+        failures: dict[str, str] = {}
+
+        for local_file in local_files:
+            # convert the local path to the relative form used in SHA256SUMS,
+            # e.g. "/tmp/abc/1.0.0/assets/foo.js" -> "assets/foo.js"
+            relative_path = Path(local_file).relative_to(release_dir).as_posix()
+            expected_hash = expected_hashes.get(relative_path)
+
+            # should be caught by verify_release_completeness, but an unlisted file won't pass.
+            if expected_hash is None:
+                failures[relative_path] = "not listed in SHA256SUMS"
+                continue
+
+            # attempt to hash it.
+            try:
+                with open(local_file, "rb") as file:
+                    actual_hash = hashlib.file_digest(file, "sha256").hexdigest()
+            except OSError as ex:
+                failures[relative_path] = f"unreadable: {ex}"
+                continue
+
+            if actual_hash != expected_hash:
+                failures[relative_path] = f"expected {expected_hash}, got {actual_hash}"
+
+        if failures:
+            logger.error(
+                "Framed widget release failed SHA256 verification",
+                extra={"id": widget_id, "release": release, "failures": failures},
+            )
+
+            # send a single event per release with all failures, rather than one per file
+            sentry_sdk.capture_message(
+                f"{widget_id} release {release} failed SHA256 verification",
+                level="error",
+                scope=lambda scope: scope.set_context(
+                    "sha256 verification failures",
+                    {"id": widget_id, "release": release, "failures": failures},
+                ),
+            )
+
+            return False
+
+        return True

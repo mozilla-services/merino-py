@@ -5,6 +5,7 @@
 """Unit tests for the Framed Widgets backend."""
 
 import asyncio
+import hashlib
 import pytest
 import logging
 
@@ -799,3 +800,233 @@ class TestVerifyReleaseCompleteness:
             FramedWidgetsBackend.verify_release_completeness([], ["1.2.0/index.html"], "1.2.0")
             is False
         )
+
+
+class TestVerifyReleaseChecksums:
+    """Test the static verify_release_checksums function."""
+
+    # relative path -> file contents
+    FILES = {
+        "index.html": b"<html></html>",
+        "assets/app.js": b"console.log('hi');",
+        "horoscope/aries.svg": b"<svg></svg>",
+    }
+
+    @pytest.fixture(name="release_dir")
+    def fixture_release_dir(self, tmp_path: Path) -> Path:
+        """Write the release files to a local release folder, mirroring a downloaded release."""
+        release_dir = tmp_path / "1.2.0"
+
+        for relative_path, contents in self.FILES.items():
+            local_path = release_dir / relative_path
+            local_path.parent.mkdir(parents=True, exist_ok=True)
+            local_path.write_bytes(contents)
+
+        return release_dir
+
+    @pytest.fixture(name="parsed")
+    def fixture_parsed(self) -> list[tuple[str, str]]:
+        """Return SHA256SUMS entries matching the release files."""
+        return [
+            (hashlib.sha256(contents).hexdigest(), relative_path)
+            for relative_path, contents in self.FILES.items()
+        ]
+
+    @pytest.fixture(name="local_files")
+    def fixture_local_files(self, release_dir: Path) -> list[str]:
+        """Return the local paths of the release files."""
+        return [str(release_dir / relative_path) for relative_path in self.FILES]
+
+    def test_all_files_match(
+        self,
+        parsed: list[tuple[str, str]],
+        local_files: list[str],
+        release_dir: Path,
+        caplog: LogCaptureFixture,
+        filter_caplog: Any,
+    ) -> None:
+        """Verify True is returned and nothing is reported when all hashes match."""
+        caplog.set_level(logging.ERROR)
+
+        with patch(
+            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+        ) as mock_capture_message:
+            assert (
+                FramedWidgetsBackend.verify_release_checksums(
+                    parsed, local_files, str(release_dir), "test1", "1.2.0"
+                )
+                is True
+            )
+
+        mock_capture_message.assert_not_called()
+        assert (
+            filter_caplog(caplog.records, "merino.providers.widgets.iframed.backends.framed") == []
+        )
+
+    def test_uppercase_hashes_match(self, local_files: list[str], release_dir: Path) -> None:
+        """Verify uppercase hashes in SHA256SUMS match once normalized by parse_sha256sums."""
+        parsed = FramedWidgetsBackend.parse_sha256sums(
+            "\n".join(
+                f"{hashlib.sha256(contents).hexdigest().upper()}  {relative_path}"
+                for relative_path, contents in self.FILES.items()
+            )
+        )
+
+        assert (
+            FramedWidgetsBackend.verify_release_checksums(
+                parsed, local_files, str(release_dir), "test1", "1.2.0"
+            )
+            is True
+        )
+
+    def test_no_files_passes(self, release_dir: Path) -> None:
+        """Verify no files to check returns True (emptiness is verify_release_completeness's job)."""
+        assert (
+            FramedWidgetsBackend.verify_release_checksums(
+                [], [], str(release_dir), "test1", "1.2.0"
+            )
+            is True
+        )
+
+    def test_logs_to_sentry_and_returns_false_when_hash_mismatches(
+        self,
+        parsed: list[tuple[str, str]],
+        local_files: list[str],
+        release_dir: Path,
+        caplog: LogCaptureFixture,
+        filter_caplog: Any,
+    ) -> None:
+        """Verify a file changed after SHA256SUMS was generated is logged, sent to Sentry, and fails."""
+        caplog.set_level(logging.ERROR)
+        (release_dir / "horoscope/aries.svg").write_bytes(b"<svg>tampered</svg>")
+
+        with patch(
+            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+        ) as mock_capture_message:
+            result = FramedWidgetsBackend.verify_release_checksums(
+                parsed, local_files, str(release_dir), "test1", "1.2.0"
+            )
+
+        assert result is False
+
+        # verify the Sentry event, including the context set by the scope callback
+        mock_capture_message.assert_called_once()
+        assert mock_capture_message.call_args.args == (
+            "test1 release 1.2.0 failed SHA256 verification",
+        )
+        assert mock_capture_message.call_args.kwargs["level"] == "error"
+
+        scope = MagicMock()
+        mock_capture_message.call_args.kwargs["scope"](scope)
+        context_name, context = scope.set_context.call_args.args
+        assert context_name == "sha256 verification failures"
+        assert context["id"] == "test1"
+        assert context["release"] == "1.2.0"
+        assert list(context["failures"]) == ["horoscope/aries.svg"]
+
+        error_records = filter_caplog(
+            caplog.records,
+            "merino.providers.widgets.iframed.backends.framed",
+        )
+
+        assert len(error_records) == 1
+        assert error_records[0].message == "Framed widget release failed SHA256 verification"
+        assert error_records[0].__dict__["id"] == "test1"
+        assert error_records[0].__dict__["release"] == "1.2.0"
+        assert error_records[0].__dict__["failures"]["horoscope/aries.svg"].startswith("expected ")
+
+    def test_multiple_failures_reported_once(
+        self,
+        parsed: list[tuple[str, str]],
+        local_files: list[str],
+        release_dir: Path,
+        caplog: LogCaptureFixture,
+        filter_caplog: Any,
+    ) -> None:
+        """Verify every failing file is checked, and reported in a single Sentry event."""
+        caplog.set_level(logging.ERROR)
+        (release_dir / "index.html").write_bytes(b"changed")
+        (release_dir / "assets/app.js").write_bytes(b"changed")
+
+        with patch(
+            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+        ) as mock_capture_message:
+            result = FramedWidgetsBackend.verify_release_checksums(
+                parsed, local_files, str(release_dir), "test1", "1.2.0"
+            )
+
+        assert result is False
+        mock_capture_message.assert_called_once()
+
+        error_records = filter_caplog(
+            caplog.records,
+            "merino.providers.widgets.iframed.backends.framed",
+        )
+
+        assert len(error_records) == 1
+        assert set(error_records[0].__dict__["failures"]) == {"index.html", "assets/app.js"}
+
+    def test_unlisted_file_fails(
+        self,
+        parsed: list[tuple[str, str]],
+        local_files: list[str],
+        release_dir: Path,
+        caplog: LogCaptureFixture,
+        filter_caplog: Any,
+    ) -> None:
+        """Verify a downloaded file with no SHA256SUMS entry fails."""
+        caplog.set_level(logging.ERROR)
+        extra_file = release_dir / "extra.js"
+        extra_file.write_bytes(b"surprise")
+
+        with patch(
+            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+        ) as mock_capture_message:
+            result = FramedWidgetsBackend.verify_release_checksums(
+                parsed, local_files + [str(extra_file)], str(release_dir), "test1", "1.2.0"
+            )
+
+        assert result is False
+        mock_capture_message.assert_called_once()
+
+        error_records = filter_caplog(
+            caplog.records,
+            "merino.providers.widgets.iframed.backends.framed",
+        )
+
+        assert len(error_records) == 1
+        assert error_records[0].__dict__["failures"] == {"extra.js": "not listed in SHA256SUMS"}
+
+    def test_unreadable_file_fails(
+        self,
+        parsed: list[tuple[str, str]],
+        local_files: list[str],
+        release_dir: Path,
+        caplog: LogCaptureFixture,
+        filter_caplog: Any,
+    ) -> None:
+        """Verify a file that cannot be read fails rather than raising."""
+        caplog.set_level(logging.ERROR)
+
+        with (
+            patch("builtins.open", side_effect=OSError("permission denied")),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            result = FramedWidgetsBackend.verify_release_checksums(
+                parsed, local_files, str(release_dir), "test1", "1.2.0"
+            )
+
+        assert result is False
+        mock_capture_message.assert_called_once()
+
+        error_records = filter_caplog(
+            caplog.records,
+            "merino.providers.widgets.iframed.backends.framed",
+        )
+
+        assert len(error_records) == 1
+        assert error_records[0].__dict__["failures"] == {
+            relative_path: "unreadable: permission denied" for relative_path in self.FILES
+        }
