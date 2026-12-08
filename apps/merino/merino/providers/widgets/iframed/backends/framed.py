@@ -3,6 +3,7 @@
 import aiodogstatsd
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
@@ -26,9 +27,11 @@ from merino.utils import task_runner
 
 logger = logging.getLogger(__name__)
 
-_fetch_widgets_timeout = settings.widgets.providers.framed.fetch_widgets_timeout
 _download_file_timeout = settings.widgets.providers.framed.download_file_timeout
 _download_release_timeout = settings.widgets.providers.framed.download_release_timeout
+_fetch_widgets_timeout = settings.widgets.providers.framed.fetch_widgets_timeout
+_wiz_client_id = settings.widgets.providers.framed.wiz_client_id
+_wiz_client_secret = settings.widgets.providers.framed.wiz_client_secret
 
 _ASYNC_TASK_NAME_PREFIX = "widgets.framed."
 _ASYNC_TASK_NAME_SUFFIX = "#"
@@ -331,6 +334,64 @@ class FramedWidgetsBackend:
                 result[widget.id] = None
 
         return result
+
+    async def wiz_scan(self, local_directory: str, widget_id: str, release: str) -> bool:
+        """Scan the given local directory with Wiz and return True (success) or False (failure)."""
+        args = FramedWidgetsBackend.build_wiz_args(
+            local_directory=local_directory, widget_id=widget_id, release=release
+        )
+
+        # add wiz creds to the environment for the subprocess call
+        env = {
+            **os.environ,
+            "WIZ_CLIENT_ID": _wiz_client_id,
+            "WIZ_CLIENT_SECRET": _wiz_client_secret,
+        }
+
+        # VERIFY THE BELOW - VERY WIP
+        process = await asyncio.create_subprocess_exec(
+            *args, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+
+        output, error = await process.communicate()
+
+        # need to try/catch this
+        wiz_json = json.loads(output)
+
+        return False
+
+    @staticmethod
+    def build_wiz_args(local_directory: str, widget_id: str, release: str) -> list[str]:
+        """Build the Wiz CLI arguments."""
+        return [
+            # this is where Wiz CLI is downloaded in the Docker image
+            "/usr/local/bin/wizcli",
+            "scan",
+            "dir",
+            local_directory,
+            # we need this to parse the output
+            "--stdout=json",
+            "--no-color",
+            "--no-style",
+            # helps identify scans in the Wiz dashboard
+            f"--name={widget_id}-{release}",
+        ]
+
+    @staticmethod
+    def check_wiz_scan(wiz_json: dict) -> bool:
+        """Perform necessary checks on the results of the Wiz scan."""
+        # parse result_json for the following:
+        # see https://mozilla-hub.atlassian.net/browse/HNT-4231?focusedCommentId=1971512
+        # - status.state == "SUCCESS"
+        # - status.verdict == "PASSED_BY_POLICY"
+        # - result.analytics.malware.totalCount == 0
+        # - result.analytics.filesScannedCount > 0
+        return (
+            wiz_json["status"]["state"] == "SUCCESSS"
+            and wiz_json["status"]["verdict"] == "PASSED_BY_POLICY"
+            and wiz_json["result"]["analytics"]["malware"]["totalCount"] == 0
+            and wiz_json["result"]["analytics"]["filesScannedCount"] > 0
+        )
 
     @staticmethod
     def get_highest_semver(releases: set[str]) -> str | None:
