@@ -382,7 +382,7 @@ class TestGetLatestSemverFromQuarantineBuckets:
     ) -> None:
         """Verify a failed lookup is logged, sent to Sentry, and maps the widget to None."""
         backend.widgets_manifest = WIDGET_MANIFEST
-        caplog.set_level(logging.ERROR)
+        caplog.set_level(logging.INFO)
         error = ValueError("No release folders found.")
 
         with (
@@ -407,6 +407,7 @@ class TestGetLatestSemverFromQuarantineBuckets:
 
         assert len(error_records) == 1
         assert error_records[0].message == "Error retrieving latest semver from quarantine bucket"
+        assert error_records[0].levelname == "INFO"
         assert error_records[0].__dict__["id"] == "test1"
 
 
@@ -846,7 +847,7 @@ class TestVerifyReleaseChecksums:
         filter_caplog: Any,
     ) -> None:
         """Verify True is returned and nothing is reported when all hashes match."""
-        caplog.set_level(logging.ERROR)
+        caplog.set_level(logging.INFO)
 
         with patch(
             "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
@@ -897,7 +898,7 @@ class TestVerifyReleaseChecksums:
         filter_caplog: Any,
     ) -> None:
         """Verify a file changed after SHA256SUMS was generated is logged, sent to Sentry, and fails."""
-        caplog.set_level(logging.ERROR)
+        caplog.set_level(logging.INFO)
         (release_dir / "horoscope/aries.svg").write_bytes(b"<svg>tampered</svg>")
 
         with patch(
@@ -931,6 +932,7 @@ class TestVerifyReleaseChecksums:
 
         assert len(error_records) == 1
         assert error_records[0].message == "Framed widget release failed SHA256 verification"
+        assert error_records[0].levelname == "INFO"
         assert error_records[0].__dict__["id"] == "test1"
         assert error_records[0].__dict__["release"] == "1.2.0"
         assert error_records[0].__dict__["failures"]["horoscope/aries.svg"].startswith("expected ")
@@ -944,7 +946,7 @@ class TestVerifyReleaseChecksums:
         filter_caplog: Any,
     ) -> None:
         """Verify every failing file is checked, and reported in a single Sentry event."""
-        caplog.set_level(logging.ERROR)
+        caplog.set_level(logging.INFO)
         (release_dir / "index.html").write_bytes(b"changed")
         (release_dir / "assets/app.js").write_bytes(b"changed")
 
@@ -975,7 +977,7 @@ class TestVerifyReleaseChecksums:
         filter_caplog: Any,
     ) -> None:
         """Verify a downloaded file with no SHA256SUMS entry fails."""
-        caplog.set_level(logging.ERROR)
+        caplog.set_level(logging.INFO)
         extra_file = release_dir / "extra.js"
         extra_file.write_bytes(b"surprise")
 
@@ -1006,7 +1008,7 @@ class TestVerifyReleaseChecksums:
         filter_caplog: Any,
     ) -> None:
         """Verify a file that cannot be read fails rather than raising."""
-        caplog.set_level(logging.ERROR)
+        caplog.set_level(logging.INFO)
 
         with (
             patch("builtins.open", side_effect=OSError("permission denied")),

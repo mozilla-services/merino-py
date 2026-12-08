@@ -323,7 +323,7 @@ class FramedWidgetsBackend:
                     bucket_name=widget.quarantine_bucket_name
                 )
             except Exception as ex:
-                logger.error(
+                logger.info(
                     "Error retrieving latest semver from quarantine bucket",
                     extra={"id": widget.id, "bucket": widget.quarantine_bucket_name},
                 )
@@ -463,7 +463,7 @@ class FramedWidgetsBackend:
                 failures[relative_path] = f"expected {expected_hash}, got {actual_hash}"
 
         if failures:
-            logger.error(
+            logger.info(
                 "Framed widget release failed SHA256 verification",
                 extra={"id": widget_id, "release": release, "failures": failures},
             )
