@@ -428,7 +428,7 @@ class FramedWidgetsBackend:
         """Log a failed Wiz scan and send it to Sentry."""
         details = {"id": widget_id, "release": release, "reason": reason, **(context or {})}
 
-        logger.error("Framed widget release failed Wiz scan", extra=details)
+        logger.info("Framed widget release failed Wiz scan", extra=details)
 
         if exception is not None:
             sentry_sdk.capture_exception(exception)
@@ -440,20 +440,26 @@ class FramedWidgetsBackend:
             )
 
     @staticmethod
+    def _as_dict(value: Any) -> dict[str, Any]:
+        """Return value if it's a dict, otherwise an empty dict."""
+        return value if isinstance(value, dict) else {}
+
+    @staticmethod
     def summarize_wiz_scan(wiz_json: Any) -> dict[str, Any]:
         """Pull the fields checked by check_wiz_scan out of the Wiz output, for logging/Sentry.
 
         The full output can be large, so only the relevant fields are kept. Missing fields map
         to None.
         """
-        # json.loads can return any JSON value, e.g. a list - treat anything but an object as empty.
-        if not isinstance(wiz_json, dict):
-            wiz_json = {}
+        # json.loads can return any JSON value (object, array, string, number, null), at the top
+        # level and in every section. Treat anything that isn't an object as empty, so a missing
+        # or malformed section maps to None (and fails check_wiz_scan) rather than raising.
+        as_dict = FramedWidgetsBackend._as_dict
 
-        # fall back to an empty dict at each level so a missing section doesn't raise.
-        status = wiz_json.get("status") or {}
-        analytics = (wiz_json.get("result") or {}).get("analytics") or {}
-        malware = analytics.get("malware") or {}
+        wiz_json = as_dict(wiz_json)
+        status = as_dict(wiz_json.get("status"))
+        analytics = as_dict(as_dict(wiz_json.get("result")).get("analytics"))
+        malware = as_dict(analytics.get("malware"))
 
         return {
             "state": status.get("state"),

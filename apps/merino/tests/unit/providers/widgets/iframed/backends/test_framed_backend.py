@@ -1045,7 +1045,7 @@ class TestWizScan:
         filter_caplog: Any,
     ) -> None:
         """Verify the scan fails without running the Wiz CLI when credentials are missing."""
-        caplog.set_level(logging.ERROR)
+        caplog.set_level(logging.INFO)
 
         with (
             patch("merino.providers.widgets.iframed.backends.framed._wiz_client_id", client_id),
@@ -1079,6 +1079,8 @@ class TestWizScan:
 
         assert len(error_records) == 1
         assert error_records[0].message == "Framed widget release failed Wiz scan"
+        # logged at info so the Sentry logging integration doesn't create a duplicate event
+        assert error_records[0].levelname == "INFO"
         assert error_records[0].__dict__["reason"] == "Wiz credentials are not configured"
 
     @pytest.mark.asyncio
@@ -1090,7 +1092,7 @@ class TestWizScan:
         filter_caplog: Any,
     ) -> None:
         """Verify an error starting the Wiz CLI is logged, sent to Sentry, and fails the scan."""
-        caplog.set_level(logging.ERROR)
+        caplog.set_level(logging.INFO)
         error = FileNotFoundError("/usr/local/bin/wizcli")
 
         with (
@@ -1132,7 +1134,7 @@ class TestWizScan:
         filter_caplog: Any,
     ) -> None:
         """Verify a scan exceeding the timeout is killed, logged, sent to Sentry, and fails."""
-        caplog.set_level(logging.ERROR)
+        caplog.set_level(logging.INFO)
 
         async def slow_communicate() -> tuple[bytes, bytes]:
             # don't love sleep-based test conditions, but...
@@ -1178,7 +1180,7 @@ class TestWizScan:
         filter_caplog: Any,
     ) -> None:
         """Verify non-JSON output is logged and sent to Sentry with the return code and stderr."""
-        caplog.set_level(logging.ERROR)
+        caplog.set_level(logging.INFO)
         process = self.build_process_mock(
             stdout=b"not json", stderr=b"authentication failed", returncode=1
         )
@@ -1218,7 +1220,7 @@ class TestWizScan:
         filter_caplog: Any,
     ) -> None:
         """Verify a failed scan is logged and sent to Sentry with a summary of the results."""
-        caplog.set_level(logging.ERROR)
+        caplog.set_level(logging.INFO)
         wiz_json = build_wiz_json(verdict="FAILED_BY_POLICY", malware_count=2)
         process = self.build_process_mock(stdout=json.dumps(wiz_json).encode())
 
@@ -1422,6 +1424,14 @@ class TestCheckWizScan:
             ({}, False),
             ([], False),
             (None, False),
+            ({"status": "SUCCESS", "result": "error"}, False),
+            (
+                {
+                    "status": {"state": "SUCCESS", "verdict": "PASSED_BY_POLICY"},
+                    "result": {"analytics": {"filesScannedCount": 19, "malware": [0]}},
+                },
+                False,
+            ),
         ],
         ids=[
             "passed",
@@ -1434,6 +1444,8 @@ class TestCheckWizScan:
             "empty",
             "not-a-dict",
             "none",
+            "non-dict-sections",
+            "non-dict-malware",
         ],
     )
     def test_check_wiz_scan(self, wiz_json: Any, expected: bool) -> None:
@@ -1494,8 +1506,53 @@ class TestSummarizeWizScan:
                     "files_scanned_count": None,
                 },
             ),
+            (
+                "error",
+                {
+                    "state": None,
+                    "verdict": None,
+                    "malware_count": None,
+                    "files_scanned_count": None,
+                },
+            ),
+            (
+                {"status": ["SUCCESS"], "result": "error"},
+                {
+                    "state": None,
+                    "verdict": None,
+                    "malware_count": None,
+                    "files_scanned_count": None,
+                },
+            ),
+            (
+                {"result": {"analytics": "error"}},
+                {
+                    "state": None,
+                    "verdict": None,
+                    "malware_count": None,
+                    "files_scanned_count": None,
+                },
+            ),
+            (
+                {"result": {"analytics": {"filesScannedCount": 19, "malware": 0}}},
+                {
+                    "state": None,
+                    "verdict": None,
+                    "malware_count": None,
+                    "files_scanned_count": 19,
+                },
+            ),
         ],
-        ids=["missing-result", "missing-status-and-malware", "null-sections", "not-a-dict"],
+        ids=[
+            "missing-result",
+            "missing-status-and-malware",
+            "null-sections",
+            "not-a-dict",
+            "string",
+            "non-dict-status-and-result",
+            "non-dict-analytics",
+            "non-dict-malware",
+        ],
     )
     def test_missing_fields_are_none(self, wiz_json: Any, expected: dict[str, Any]) -> None:
         """Verify missing sections and fields map to None rather than raising."""
