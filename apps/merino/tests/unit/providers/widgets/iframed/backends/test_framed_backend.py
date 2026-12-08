@@ -1006,7 +1006,7 @@ class TestWizScan:
             ) as mock_capture_message,
         ):
             result = await backend.wiz_scan(
-                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+                local_directory="/downloads/1.0.0", widget_id="test1", release="1.0.0"
             )
 
         assert result is True
@@ -1015,7 +1015,7 @@ class TestWizScan:
         # verify the CLI is called with the expected args, and the credentials are passed via env
         assert list(mock_create_subprocess_exec.call_args.args) == (
             FramedWidgetsBackend.build_wiz_args(
-                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+                local_directory="/downloads/1.0.0", widget_id="test1", release="1.0.0"
             )
         )
         env = mock_create_subprocess_exec.call_args.kwargs["env"]
@@ -1062,7 +1062,7 @@ class TestWizScan:
             ) as mock_capture_message,
         ):
             result = await backend.wiz_scan(
-                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+                local_directory="/downloads/1.0.0", widget_id="test1", release="1.0.0"
             )
 
         assert result is False
@@ -1106,7 +1106,7 @@ class TestWizScan:
             ) as mock_capture_message,
         ):
             result = await backend.wiz_scan(
-                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+                local_directory="/downloads/1.0.0", widget_id="test1", release="1.0.0"
             )
 
         assert result is False
@@ -1153,7 +1153,7 @@ class TestWizScan:
             ) as mock_capture_message,
         ):
             result = await backend.wiz_scan(
-                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+                local_directory="/downloads/1.0.0", widget_id="test1", release="1.0.0"
             )
 
         assert result is False
@@ -1193,7 +1193,7 @@ class TestWizScan:
             ) as mock_capture_message,
         ):
             result = await backend.wiz_scan(
-                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+                local_directory="/downloads/1.0.0", widget_id="test1", release="1.0.0"
             )
 
         assert result is False
@@ -1232,7 +1232,7 @@ class TestWizScan:
             ) as mock_capture_message,
         ):
             result = await backend.wiz_scan(
-                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+                local_directory="/downloads/1.0.0", widget_id="test1", release="1.0.0"
             )
 
         assert result is False
@@ -1387,12 +1387,12 @@ class TestBuildWizArgs:
     def test_build_wiz_args(self) -> None:
         """Verify the Wiz CLI args scan the given directory and output parseable JSON."""
         assert FramedWidgetsBackend.build_wiz_args(
-            local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+            local_directory="/downloads/1.0.0", widget_id="test1", release="1.0.0"
         ) == [
             "/usr/local/bin/wizcli",
             "scan",
             "dir",
-            "/tmp/abc/1.0.0",
+            "/downloads/1.0.0",
             "--stdout=json",
             "--no-color",
             "--no-style",
