@@ -287,6 +287,9 @@ suggest/mars:
       - name: form_factor
         description: |
           The form factor for the fetched segment
+      - name: client_variant
+        description: |
+          The client variant for the fetched segment. Omitted for the default variant
       - name: status
         description: |
           The fetch outcome (success, not_modified, empty_response, error)
@@ -307,6 +310,9 @@ suggest/mars:
       - name: form_factor
         description: |
           The form factor for the fetched segment
+      - name: client_variant
+        description: |
+          The client variant for the fetched segment. Omitted for the default variant
     scope: |
       The ADM provider MARS backend data sync.
     alert_policy: []
@@ -328,7 +334,7 @@ suggest/mars:
     labels:
       - name: index
         description: |
-          The index identifier (country/form-factor segment)
+          The index identifier (country/form-factor segment, suffixed with /client-variant for a non-default variant)
     scope: |
       The ADM provider MARS backend data sync.
     alert_policy: []
@@ -340,7 +346,7 @@ suggest/mars:
     labels:
       - name: index
         description: |
-          The index identifier (country/form-factor segment)
+          The index identifier (country/form-factor segment, suffixed with /client-variant for a non-default variant)
     scope: |
       The ADM provider MARS backend data sync.
     alert_policy: []
@@ -352,7 +358,7 @@ suggest/mars:
     labels:
       - name: index
         description: |
-          The index identifier (country/form-factor segment)
+          The index identifier (country/form-factor segment, suffixed with /client-variant for a non-default variant)
     scope: |
       The ADM provider MARS backend data sync.
     alert_policy: []
@@ -364,7 +370,7 @@ suggest/mars:
     labels:
       - name: index
         description: |
-          The index identifier (country/form-factor segment)
+          The index identifier (country/form-factor segment, suffixed with /client-variant for a non-default variant)
     scope: |
       The ADM provider MARS backend data sync.
     alert_policy: []
@@ -376,7 +382,7 @@ suggest/mars:
     labels:
       - name: index
         description: |
-          The index identifier (country/form-factor segment)
+          The index identifier (country/form-factor segment, suffixed with /client-variant for a non-default variant)
     scope: |
       The ADM provider MARS backend data sync.
     alert_policy: []
