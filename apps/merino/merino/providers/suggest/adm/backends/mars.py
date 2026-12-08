@@ -2,7 +2,6 @@
 
 import asyncio
 from asyncio import Task
-from collections import defaultdict
 import json
 import logging
 import time
@@ -23,6 +22,8 @@ from merino_common.utils.http_client import create_http_client
 from merino.utils.icon_processor import IconProcessor
 
 logger = logging.getLogger(__name__)
+
+CLIENT_VARIANT_DEFAULT = ""
 
 
 class MarsError(BackendError):
@@ -95,6 +96,16 @@ class MarsBackend:
         """Compose segment from a form factor string."""
         return (FormFactor[form_factor_str.upper()].value,)
 
+    def get_idx_id(self, country: str, form_factor: str, client_variant: str) -> str:
+        """Compose the index ID of a segment, keeping the default variant's ID unsuffixed."""
+        idx_id = f"{country}/{self.get_segment(form_factor)}"
+        return f"{idx_id}/{client_variant}" if client_variant else idx_id
+
+    @staticmethod
+    def get_segment_label(country: str, form_factor: str, client_variant: str) -> str:
+        """Compose a readable segment label for logs and metrics."""
+        return "/".join(filter(None, (country, form_factor, client_variant)))
+
     async def fetch(self) -> SuggestionContent:
         """Fetch suggestions and icons from the MARS API.
 
@@ -110,41 +121,43 @@ class MarsBackend:
         # Deduplicate config lists (defensive against dynaconf_merge).
         countries: list[str] = list(dict.fromkeys(settings.mars.countries))
         form_factors: list[str] = list(dict.fromkeys(settings.mars.form_factors))
+        # The default variant is requested without a `client_variant` param.
+        client_variants: list[str] = [
+            CLIENT_VARIANT_DEFAULT,
+            *dict.fromkeys(settings.mars.client_variants),
+        ]
 
         # Build the list of segments.
-        segments: list[tuple[str, SegmentType, str, str]] = []
-        segment_labels: dict[SegmentType, str] = {}
+        segments: list[tuple[str, str, str, str]] = []
+        index_labels: dict[str, str] = {}
         for country in countries:
             for form_factor in form_factors:
-                segment = self.get_segment(form_factor)
-                idx_id = f"{country}/{segment}"
-                segments.append((country, segment, form_factor, idx_id))
-                segment_labels[segment] = form_factor
+                for client_variant in client_variants:
+                    idx_id = self.get_idx_id(country, form_factor, client_variant)
+                    segments.append((country, form_factor, client_variant, idx_id))
+                    index_labels[idx_id] = self.get_segment_label(
+                        country, form_factor, client_variant
+                    )
 
         # Fetch suggestion data for all segments concurrently.
-        mars_suggestions: defaultdict[str, dict[SegmentType, str]] = await self.get_suggestions(
-            segments
-        )
+        mars_suggestions: dict[str, str] = await self.get_suggestions(segments)
 
         # All segments returned 304 Not Modified — return cached content.
         if not mars_suggestions:
             return self.suggestion_content
 
-        for country, c_suggestions in mars_suggestions.items():
-            for segment, raw_suggestions in c_suggestions.items():
-                idx_id = f"{country}/{segment}"
-                try:
-                    self.suggestion_content.index_manager.build(idx_id, raw_suggestions)
-                    icons_in_use = icons_in_use.union(
-                        self.suggestion_content.index_manager.list_icons(idx_id)
-                    )
-                    index_label = f"{country}/{segment_labels.get(segment, str(segment))}"
-                    self._emit_index_metrics(idx_id, index_label)
-                except Exception as e:
-                    logger.warning(
-                        f"Unable to build index or get icons for {idx_id}",
-                        extra={"error message": f"{e}"},
-                    )
+        for idx_id, raw_suggestions in mars_suggestions.items():
+            try:
+                self.suggestion_content.index_manager.build(idx_id, raw_suggestions)
+                icons_in_use = icons_in_use.union(
+                    self.suggestion_content.index_manager.list_icons(idx_id)
+                )
+                self._emit_index_metrics(idx_id, index_labels[idx_id])
+            except Exception as e:
+                logger.warning(
+                    f"Unable to build index or get icons for {idx_id}",
+                    extra={"error message": f"{e}"},
+                )
 
         # Process icons concurrently. MARS provides full CDN URLs in the
         # icon field, so we use them directly for re-hosting.
@@ -173,39 +186,37 @@ class MarsBackend:
 
         return self.suggestion_content
 
-    async def get_suggestions(
-        self, segments: list[tuple[str, SegmentType, str, str]]
-    ) -> defaultdict[str, dict[SegmentType, str]]:
+    async def get_suggestions(self, segments: list[tuple[str, str, str, str]]) -> dict[str, str]:
         """Get suggestion data from all segments concurrently.
 
-        Iterate over config-driven country x form_factor segments.
+        Iterate over config-driven country x form_factor x client_variant segments.
 
         Args:
-            segments: List of (country, segment, form_factor, idx_id) tuples.
+            segments: List of (country, form_factor, client_variant, idx_id) tuples.
 
         Returns:
-            Nested dict mapping country -> segment -> raw JSON text.
+            Dict mapping idx_id -> raw JSON text, for segments with new data.
 
         Raises:
             MarsError: Failed request to the MARS API.
         """
-        tasks: list[tuple[str, SegmentType, Task[str | None]]] = []
+        tasks: list[tuple[str, Task[str | None]]] = []
         try:
             async with asyncio.TaskGroup() as task_group:
-                for country, segment, form_factor, idx_id in segments:
+                for country, form_factor, client_variant, idx_id in segments:
                     task: Task[str | None] = task_group.create_task(
-                        self.get_suggestion_data(country, form_factor, idx_id)
+                        self.get_suggestion_data(country, form_factor, idx_id, client_variant)
                     )
-                    tasks.append((country, segment, task))
+                    tasks.append((idx_id, task))
         except ExceptionGroup as error_group:
             raise MarsError(error_group.exceptions)
 
-        suggestions: defaultdict[str, dict[SegmentType, str]] = defaultdict(dict)
+        suggestions: dict[str, str] = {}
 
-        for country, segment, task in tasks:
+        for idx_id, task in tasks:
             result = task.result()
             if result is not None:
-                suggestions[country][segment] = result
+                suggestions[idx_id] = result
 
         return suggestions
 
@@ -214,8 +225,9 @@ class MarsBackend:
         country: str,
         form_factor: str,
         idx_id: str,
+        client_variant: str = CLIENT_VARIANT_DEFAULT,
     ) -> str | None:
-        """Fetch suggestions for a single country/form_factor segment.
+        """Fetch suggestions for a single country/form_factor/client_variant segment.
 
         The MARS API returns ``{"suggestions": [...]}``. This method extracts
         the inner array and returns it as a JSON string suitable for
@@ -228,6 +240,7 @@ class MarsBackend:
             country: The country code.
             form_factor: The form factor string.
             idx_id: The index identifier for ETag tracking.
+            client_variant: The client variant, or empty for the default variant.
 
         Returns:
             A JSON array string of suggestions, or None if not modified (304).
@@ -235,7 +248,12 @@ class MarsBackend:
         Raises:
             MarsError: Failed request to the MARS API.
         """
+        label = self.get_segment_label(country, form_factor, client_variant)
         tags = {"country": country, "form_factor": form_factor}
+        segment_params = dict(tags)
+        if client_variant:
+            tags["client_variant"] = client_variant
+            segment_params["client_variant"] = client_variant
         headers: dict[str, str] = {}
         if idx_id in self.etags:
             headers["If-None-Match"] = self.etags[idx_id]
@@ -245,7 +263,7 @@ class MarsBackend:
             params = {"_test_padding": "true"} if settings.mars.send_test_padding else {}
             response = await self.http_client.get(
                 url,
-                params={"country": country, "form_factor": form_factor, **params},
+                params={**segment_params, **params},
                 headers=headers,
             )
 
@@ -272,17 +290,15 @@ class MarsBackend:
             try:
                 data = response.json()
             except ValueError as exc:
-                raise MarsError(f"Invalid JSON in response for {country}/{form_factor}") from exc
+                raise MarsError(f"Invalid JSON in response for {label}") from exc
 
             if "suggestions" not in data:
-                raise MarsError(
-                    f"MARS response missing 'suggestions' key for {country}/{form_factor}"
-                )
+                raise MarsError(f"MARS response missing 'suggestions' key for {label}")
 
             suggestions_list = data["suggestions"]
             if not suggestions_list:
                 logger.warning(
-                    f"MARS returned empty suggestions for {country}/{form_factor}",
+                    f"MARS returned empty suggestions for {label}",
                 )
                 self.metrics_client.increment(
                     "mars.fetch", tags={**tags, "status": "empty_response"}
@@ -294,4 +310,4 @@ class MarsBackend:
             return json.dumps(suggestions_list)
         except httpx.HTTPError as error:
             self.metrics_client.increment("mars.fetch", tags={**tags, "status": "error"})
-            raise MarsError(f"Failed to fetch suggestions for {country}/{form_factor}") from error
+            raise MarsError(f"Failed to fetch suggestions for {label}") from error

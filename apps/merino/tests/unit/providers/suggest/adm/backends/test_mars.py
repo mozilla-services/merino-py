@@ -5,7 +5,6 @@
 """Unit tests for the MARS backend module."""
 
 import json
-from collections import defaultdict
 from typing import Any
 
 import httpx
@@ -18,7 +17,6 @@ from merino.exceptions import BackendError
 from merino.providers.suggest.adm.backends.mars import MarsBackend
 from merino.providers.suggest.adm.backends.protocol import (
     FormFactor,
-    SegmentType,
     SuggestionContent,
 )
 from merino.utils.icon_processor import IconProcessor
@@ -439,15 +437,35 @@ async def test_get_suggestions(
         return_value=suggestion_response,
     )
 
-    segments = [("US", DEFAULT_SEGMENT, "desktop", DEFAULT_IDX_ID)]
-    suggestions: defaultdict[str, dict[SegmentType, str]] = await mars_backend.get_suggestions(
-        segments
-    )
+    segments = [("US", "desktop", "", DEFAULT_IDX_ID)]
+    suggestions: dict[str, str] = await mars_backend.get_suggestions(segments)
 
-    assert "US" in suggestions
-    assert list(suggestions["US"].keys()) == [DEFAULT_SEGMENT]
+    assert list(suggestions.keys()) == [DEFAULT_IDX_ID]
     # get_suggestion_data unwraps {"suggestions": [...]} and returns the array.
-    assert json.loads(suggestions["US"][DEFAULT_SEGMENT]) == json.loads(suggestion_array_json)
+    assert json.loads(suggestions[DEFAULT_IDX_ID]) == json.loads(suggestion_array_json)
+
+
+@pytest.mark.asyncio
+async def test_fetch_client_variants(
+    mocker: MockerFixture,
+    mars_backend: MarsBackend,
+    suggestion_response: httpx.Response,
+) -> None:
+    """Test that each configured client variant is fetched into its own index."""
+    mocker.patch(
+        "merino.providers.suggest.adm.backends.mars.settings.mars.client_variants",
+        ["top_pick"],
+    )
+    get_mock = mocker.patch.object(httpx.AsyncClient, "get", return_value=suggestion_response)
+
+    suggestion_content = await mars_backend.fetch()
+
+    variant_idx_id = f"{DEFAULT_IDX_ID}/top_pick"
+    assert suggestion_content.index_manager.has(DEFAULT_IDX_ID)
+    assert suggestion_content.index_manager.has(variant_idx_id)
+    params = [call.kwargs["params"] for call in get_mock.call_args_list]
+    assert {"country": "US", "form_factor": "desktop"} in params
+    assert {"country": "US", "form_factor": "desktop", "client_variant": "top_pick"} in params
 
 
 @pytest.mark.asyncio
