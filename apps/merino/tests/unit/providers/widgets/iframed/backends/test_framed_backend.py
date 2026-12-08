@@ -6,6 +6,7 @@
 
 import asyncio
 import hashlib
+import json
 import pytest
 import logging
 
@@ -32,6 +33,27 @@ SHA256SUMS_FIXTURE_PATH = Path("apps/merino/tests/data/widgets/framed/SHA256SUMS
 # fake SHA hashes used to mock contents of a SHA256SUMS file
 SHA_HASH_A = "a" * 64
 SHA_HASH_B = "b" * 64
+
+
+def build_wiz_json(
+    state: str = "SUCCESS",
+    verdict: str = "PASSED_BY_POLICY",
+    malware_count: int = 0,
+    files_scanned_count: int = 19,
+) -> dict[str, Any]:
+    """Return a minimal Wiz scan output containing the fields checked by check_wiz_scan.
+
+    Defaults to a passing scan.
+    """
+    return {
+        "status": {"state": state, "verdict": verdict},
+        "result": {
+            "analytics": {
+                "filesScannedCount": files_scanned_count,
+                "malware": {"totalCount": malware_count},
+            }
+        },
+    }
 
 
 WIDGET_MANIFEST = [
@@ -599,9 +621,12 @@ class TestProcessRelease:
         ) -> list[str] | None:
             return self.FILES
 
-        with patch.object(
-            backend, "_download_release_files", side_effect=fake_download
-        ) as download:
+        with (
+            patch.object(
+                backend, "_download_release_files", side_effect=fake_download
+            ) as download,
+            patch.object(backend, "wiz_scan", new=AsyncMock(return_value=True)) as wiz_scan,
+        ):
             result = await backend._process_release(
                 widget=WIDGET_MANIFEST[0], release="1.0.0", files=self.FILES
             )
@@ -609,6 +634,32 @@ class TestProcessRelease:
         # temporary result check while dev is in progress - will need to be updated later
         assert result == ("test1", "skipped")
         assert download.call_count == 1
+
+        # the scan should target the release folder within the temp download directory
+        wiz_scan.assert_awaited_once()
+        assert wiz_scan.call_args.kwargs["local_directory"].endswith("/1.0.0")
+        assert wiz_scan.call_args.kwargs["widget_id"] == "test1"
+        assert wiz_scan.call_args.kwargs["release"] == "1.0.0"
+
+    @pytest.mark.asyncio
+    async def test_error_when_wiz_scan_fails(self, backend: FramedWidgetsBackend) -> None:
+        """Verify the release errors when the Wiz scan fails."""
+
+        async def fake_download(
+            widget: FramedWidgetGCS, release: str, files: list[str], tmp_dir: str
+        ) -> list[str] | None:
+            return self.FILES
+
+        with (
+            patch.object(backend, "_download_release_files", side_effect=fake_download),
+            patch.object(backend, "wiz_scan", new=AsyncMock(return_value=False)) as wiz_scan,
+        ):
+            result = await backend._process_release(
+                widget=WIDGET_MANIFEST[0], release="1.0.0", files=self.FILES
+            )
+
+        assert result == ("test1", "error")
+        wiz_scan.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_file_downloads_fail(
@@ -906,6 +957,282 @@ class TestVerifyReleaseChecksums:
         ) as mock_capture_message:
             result = FramedWidgetsBackend.verify_release_checksums(
                 parsed, local_files, str(release_dir), "test1", "1.2.0"
+class TestWizScan:
+    """Test the wiz_scan function."""
+
+    @pytest.fixture(name="wiz_credentials")
+    def fixture_wiz_credentials(self):
+        """Patch in Wiz credentials, which are empty in the testing config."""
+        with (
+            patch("merino.providers.widgets.iframed.backends.framed._wiz_client_id", "test-id"),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed._wiz_client_secret",
+                "test-secret",
+            ),
+        ):
+            yield
+
+    @staticmethod
+    def build_process_mock(
+        stdout: bytes = b"", stderr: bytes = b"", returncode: int = 0
+    ) -> MagicMock:
+        """Return a mock of the asyncio subprocess returned by create_subprocess_exec."""
+        process = MagicMock()
+        process.communicate = AsyncMock(return_value=(stdout, stderr))
+        process.wait = AsyncMock()
+        process.returncode = returncode
+
+        return process
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("wiz_credentials")
+    async def test_returns_true_when_scan_passes(
+        self,
+        backend: FramedWidgetsBackend,
+        caplog: LogCaptureFixture,
+        filter_caplog: Any,
+    ) -> None:
+        """Verify a passing scan runs the Wiz CLI with credentials and returns True."""
+        caplog.set_level(logging.INFO)
+        process = self.build_process_mock(stdout=json.dumps(build_wiz_json()).encode())
+
+        with (
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.asyncio.create_subprocess_exec",
+                new=AsyncMock(return_value=process),
+            ) as mock_create_subprocess_exec,
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            result = await backend.wiz_scan(
+                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+            )
+
+        assert result is True
+        mock_capture_message.assert_not_called()
+
+        # verify the CLI is called with the expected args, and the credentials are passed via env
+        assert list(mock_create_subprocess_exec.call_args.args) == (
+            FramedWidgetsBackend.build_wiz_args(
+                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+            )
+        )
+        env = mock_create_subprocess_exec.call_args.kwargs["env"]
+        assert env["WIZ_CLIENT_ID"] == "test-id"
+        assert env["WIZ_CLIENT_SECRET"] == "test-secret"
+
+        records = filter_caplog(
+            caplog.records,
+            "merino.providers.widgets.iframed.backends.framed",
+        )
+
+        assert len(records) == 1
+        assert records[0].message == "test1 release 1.0.0 passed Wiz scan."
+
+    @pytest.mark.parametrize(
+        ("client_id", "client_secret"),
+        [("", "test-secret"), ("test-id", ""), ("", "")],
+        ids=["missing-id", "missing-secret", "missing-both"],
+    )
+    @pytest.mark.asyncio
+    async def test_returns_false_when_credentials_missing(
+        self,
+        backend: FramedWidgetsBackend,
+        client_id: str,
+        client_secret: str,
+        caplog: LogCaptureFixture,
+        filter_caplog: Any,
+    ) -> None:
+        """Verify the scan fails without running the Wiz CLI when credentials are missing."""
+        caplog.set_level(logging.ERROR)
+
+        with (
+            patch("merino.providers.widgets.iframed.backends.framed._wiz_client_id", client_id),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed._wiz_client_secret",
+                client_secret,
+            ),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.asyncio.create_subprocess_exec",
+                new=AsyncMock(),
+            ) as mock_create_subprocess_exec,
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            result = await backend.wiz_scan(
+                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+            )
+
+        assert result is False
+        mock_create_subprocess_exec.assert_not_called()
+        mock_capture_message.assert_called_once()
+        assert mock_capture_message.call_args.args == (
+            "test1 release 1.0.0 failed Wiz scan: Wiz credentials are not configured",
+        )
+
+        error_records = filter_caplog(
+            caplog.records,
+            "merino.providers.widgets.iframed.backends.framed",
+        )
+
+        assert len(error_records) == 1
+        assert error_records[0].message == "Framed widget release failed Wiz scan"
+        assert error_records[0].__dict__["reason"] == "Wiz credentials are not configured"
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("wiz_credentials")
+    async def test_logs_to_sentry_and_returns_false_when_cli_fails_to_start(
+        self,
+        backend: FramedWidgetsBackend,
+        caplog: LogCaptureFixture,
+        filter_caplog: Any,
+    ) -> None:
+        """Verify an error starting the Wiz CLI is logged, sent to Sentry, and fails the scan."""
+        caplog.set_level(logging.ERROR)
+        error = FileNotFoundError("/usr/local/bin/wizcli")
+
+        with (
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.asyncio.create_subprocess_exec",
+                new=AsyncMock(side_effect=error),
+            ),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_exception"
+            ) as mock_capture_exception,
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            result = await backend.wiz_scan(
+                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+            )
+
+        assert result is False
+        mock_capture_exception.assert_called_once_with(error)
+        mock_capture_message.assert_not_called()
+
+        error_records = filter_caplog(
+            caplog.records,
+            "merino.providers.widgets.iframed.backends.framed",
+        )
+
+        assert len(error_records) == 1
+        assert error_records[0].__dict__["reason"] == "Wiz CLI failed to start"
+        assert error_records[0].__dict__["id"] == "test1"
+        assert error_records[0].__dict__["release"] == "1.0.0"
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("wiz_credentials")
+    async def test_kills_process_and_returns_false_when_scan_times_out(
+        self,
+        backend: FramedWidgetsBackend,
+        caplog: LogCaptureFixture,
+        filter_caplog: Any,
+    ) -> None:
+        """Verify a scan exceeding the timeout is killed, logged, sent to Sentry, and fails."""
+        caplog.set_level(logging.ERROR)
+
+        async def slow_communicate() -> tuple[bytes, bytes]:
+            # don't love sleep-based test conditions, but...
+            await asyncio.sleep(1)
+            return b"", b""
+
+        process = self.build_process_mock()
+        process.communicate = AsyncMock(side_effect=slow_communicate)
+
+        with (
+            patch("merino.providers.widgets.iframed.backends.framed._wiz_scan_timeout", 0.01),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.asyncio.create_subprocess_exec",
+                new=AsyncMock(return_value=process),
+            ),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            result = await backend.wiz_scan(
+                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+            )
+
+        assert result is False
+        process.kill.assert_called_once()
+        process.wait.assert_awaited_once()
+        mock_capture_message.assert_called_once()
+
+        error_records = filter_caplog(
+            caplog.records,
+            "merino.providers.widgets.iframed.backends.framed",
+        )
+
+        assert len(error_records) == 1
+        assert error_records[0].__dict__["reason"] == "Wiz scan timed out"
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("wiz_credentials")
+    async def test_logs_to_sentry_and_returns_false_when_output_is_not_json(
+        self,
+        backend: FramedWidgetsBackend,
+        caplog: LogCaptureFixture,
+        filter_caplog: Any,
+    ) -> None:
+        """Verify non-JSON output is logged and sent to Sentry with the return code and stderr."""
+        caplog.set_level(logging.ERROR)
+        process = self.build_process_mock(
+            stdout=b"not json", stderr=b"authentication failed", returncode=1
+        )
+
+        with (
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.asyncio.create_subprocess_exec",
+                new=AsyncMock(return_value=process),
+            ),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            result = await backend.wiz_scan(
+                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+            )
+
+        assert result is False
+        mock_capture_message.assert_called_once()
+
+        error_records = filter_caplog(
+            caplog.records,
+            "merino.providers.widgets.iframed.backends.framed",
+        )
+
+        assert len(error_records) == 1
+        assert error_records[0].__dict__["reason"] == "Wiz scan output was not valid JSON"
+        assert error_records[0].__dict__["returncode"] == 1
+        assert error_records[0].__dict__["stderr"] == "authentication failed"
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("wiz_credentials")
+    async def test_logs_to_sentry_and_returns_false_when_scan_does_not_pass(
+        self,
+        backend: FramedWidgetsBackend,
+        caplog: LogCaptureFixture,
+        filter_caplog: Any,
+    ) -> None:
+        """Verify a failed scan is logged and sent to Sentry with a summary of the results."""
+        caplog.set_level(logging.ERROR)
+        wiz_json = build_wiz_json(verdict="FAILED_BY_POLICY", malware_count=2)
+        process = self.build_process_mock(stdout=json.dumps(wiz_json).encode())
+
+        with (
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.asyncio.create_subprocess_exec",
+                new=AsyncMock(return_value=process),
+            ),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            result = await backend.wiz_scan(
+                local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
             )
 
         assert result is False
@@ -914,16 +1241,34 @@ class TestVerifyReleaseChecksums:
         mock_capture_message.assert_called_once()
         assert mock_capture_message.call_args.args == (
             "test1 release 1.2.0 failed SHA256 verification",
+        expected_details = {
+            "id": "test1",
+            "release": "1.0.0",
+            "reason": "Wiz scan did not pass",
+            "state": "SUCCESS",
+            "verdict": "FAILED_BY_POLICY",
+            "malware_count": 2,
+            "files_scanned_count": 19,
+        }
+
+        # verify the Sentry event, including the context set by the scope callback
+        mock_capture_message.assert_called_once()
+        assert mock_capture_message.call_args.args == (
+            "test1 release 1.0.0 failed Wiz scan: Wiz scan did not pass",
         )
         assert mock_capture_message.call_args.kwargs["level"] == "error"
 
         scope = MagicMock()
         mock_capture_message.call_args.kwargs["scope"](scope)
+<<<<<<< HEAD
         context_name, context = scope.set_context.call_args.args
         assert context_name == "sha256 verification failures"
         assert context["id"] == "test1"
         assert context["release"] == "1.2.0"
         assert list(context["failures"]) == ["horoscope/aries.svg"]
+=======
+        scope.set_context.assert_called_once_with("wiz scan failure", expected_details)
+>>>>>>> 3c8604dd (add tests)
 
         error_records = filter_caplog(
             caplog.records,
@@ -1032,3 +1377,126 @@ class TestVerifyReleaseChecksums:
         assert error_records[0].__dict__["failures"] == {
             relative_path: "unreadable: permission denied" for relative_path in self.FILES
         }
+        for key, value in expected_details.items():
+            assert error_records[0].__dict__[key] == value
+
+
+class TestBuildWizArgs:
+    """Test the static build_wiz_args function."""
+
+    def test_build_wiz_args(self) -> None:
+        """Verify the Wiz CLI args scan the given directory and output parseable JSON."""
+        assert FramedWidgetsBackend.build_wiz_args(
+            local_directory="/tmp/abc/1.0.0", widget_id="test1", release="1.0.0"
+        ) == [
+            "/usr/local/bin/wizcli",
+            "scan",
+            "dir",
+            "/tmp/abc/1.0.0",
+            "--stdout=json",
+            "--no-color",
+            "--no-style",
+            "--name=test1-1.0.0",
+        ]
+
+
+class TestCheckWizScan:
+    """Test the static check_wiz_scan function."""
+
+    @pytest.mark.parametrize(
+        ("wiz_json", "expected"),
+        [
+            (build_wiz_json(), True),
+            (build_wiz_json(state="FAILED"), False),
+            (build_wiz_json(verdict="FAILED_BY_POLICY"), False),
+            (build_wiz_json(malware_count=1), False),
+            (build_wiz_json(files_scanned_count=0), False),
+            ({"status": {"state": "SUCCESS", "verdict": "PASSED_BY_POLICY"}}, False),
+            (
+                {
+                    "status": {"state": "SUCCESS", "verdict": "PASSED_BY_POLICY"},
+                    "result": {"analytics": {"filesScannedCount": "19", "malware": {}}},
+                },
+                False,
+            ),
+            ({}, False),
+            ([], False),
+            (None, False),
+        ],
+        ids=[
+            "passed",
+            "state-not-success",
+            "verdict-not-passed",
+            "malware-found",
+            "no-files-scanned",
+            "missing-result",
+            "non-numeric-counts",
+            "empty",
+            "not-a-dict",
+            "none",
+        ],
+    )
+    def test_check_wiz_scan(self, wiz_json: Any, expected: bool) -> None:
+        """Verify a scan only passes when every check passes and all fields are present."""
+        assert FramedWidgetsBackend.check_wiz_scan(wiz_json) is expected
+
+
+class TestSummarizeWizScan:
+    """Test the static summarize_wiz_scan function."""
+
+    def test_summarizes_all_fields(self) -> None:
+        """Verify the checked fields are pulled out of the Wiz output."""
+        assert FramedWidgetsBackend.summarize_wiz_scan(
+            build_wiz_json(verdict="FAILED_BY_POLICY", malware_count=2)
+        ) == {
+            "state": "SUCCESS",
+            "verdict": "FAILED_BY_POLICY",
+            "malware_count": 2,
+            "files_scanned_count": 19,
+        }
+
+    @pytest.mark.parametrize(
+        ("wiz_json", "expected"),
+        [
+            (
+                {"status": {"state": "SUCCESS"}},
+                {
+                    "state": "SUCCESS",
+                    "verdict": None,
+                    "malware_count": None,
+                    "files_scanned_count": None,
+                },
+            ),
+            (
+                {"result": {"analytics": {"filesScannedCount": 19}}},
+                {
+                    "state": None,
+                    "verdict": None,
+                    "malware_count": None,
+                    "files_scanned_count": 19,
+                },
+            ),
+            (
+                {"status": None, "result": None},
+                {
+                    "state": None,
+                    "verdict": None,
+                    "malware_count": None,
+                    "files_scanned_count": None,
+                },
+            ),
+            (
+                [],
+                {
+                    "state": None,
+                    "verdict": None,
+                    "malware_count": None,
+                    "files_scanned_count": None,
+                },
+            ),
+        ],
+        ids=["missing-result", "missing-status-and-malware", "null-sections", "not-a-dict"],
+    )
+    def test_missing_fields_are_none(self, wiz_json: Any, expected: dict[str, Any]) -> None:
+        """Verify missing sections and fields map to None rather than raising."""
+        assert FramedWidgetsBackend.summarize_wiz_scan(wiz_json) == expected
