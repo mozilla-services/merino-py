@@ -1523,6 +1523,14 @@ download_file_timeout = 30 # 30 seconds
 # The amount of time to wait for all release files to be downloaded from GCS.
 download_release_timeout = 300 # 5 minutes
 
+# MERINO_WIDGETS__PROVIDERS__FRAMED__UPLOAD_FILE_TIMEOUT
+# The amount of time to wait for an individual file to be uploaded to GCS.
+upload_file_timeout = 60 # 1 minute
+
+# MERINO_WIDGETS__PROVIDERS__FRAMED__UPLOAD_RELEASE_TIMEOUT
+# The amount of time to wait for all release files to be uploaded to GCS.
+upload_release_timeout = 600 # 10 minutes
+
 # MERINO_WIDGETS__PROVIDERS__FRAMED__WIZ_SCAN_TIMEOUT
 # The amount of time to wait for a Wiz scan of a downloaded release to complete.
 wiz_scan_timeout = 300 # 5 minutes

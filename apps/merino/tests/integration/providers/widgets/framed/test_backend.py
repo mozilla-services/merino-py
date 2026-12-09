@@ -303,3 +303,138 @@ class TestDownloadBlob:
                 blob_name=f"{RELEASES[0]}/ope.html",
                 tmp_dir=str(tmp_path),
             )
+
+
+class TestUploadReleaseFile:
+    """Integration tests for _upload_release_file."""
+
+    @pytest.mark.asyncio
+    async def test_happy_path(
+        self, backend: FramedWidgetsBackend, framed_bucket: Bucket, tmp_path: Path
+    ) -> None:
+        """Verify the file lands in GCS with the expected name, content and content type."""
+        local_file = tmp_path / "index.html"
+        local_file.write_text("<html></html>")
+
+        assert await backend._upload_release_file(
+            local_file_path=str(local_file),
+            upload_file_name="_pre_release_20261208143005/index.html",
+            bucket_name=framed_bucket.name,
+        )
+
+        blob = framed_bucket.get_blob("_pre_release_20261208143005/index.html")
+
+        assert blob is not None
+        assert blob.download_as_text() == "<html></html>"
+        assert blob.content_type == "text/html"
+
+
+LOCAL_RELEASE = "2.0.0"
+LOCAL_RELEASE_FILES = {
+    "index.html": "<html></html>",
+    "images/boop.png": "png",
+    f"assets/app-{LOCAL_RELEASE}.js": "console.log('hi');",
+}
+
+
+@pytest.fixture(name="local_release_files")
+def fixture_local_release_files(tmp_path: Path) -> list[str]:
+    """Write a release to tmp_path/<release>/... and return the local file paths."""
+    local_files: list[str] = []
+
+    for name, contents in LOCAL_RELEASE_FILES.items():
+        path = tmp_path / LOCAL_RELEASE / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents)
+        local_files.append(str(path))
+
+    return local_files
+
+
+class TestUploadReleaseToHiddenFolder:
+    """Tests against the _upload_release_to_hidden_folder function."""
+
+    @pytest.mark.asyncio
+    async def test_uploads_all_files_to_hidden_folder(
+        self, backend: FramedWidgetsBackend, framed_bucket: Bucket, local_release_files: list[str]
+    ) -> None:
+        """Verify every file lands under the hidden folder with the original contents."""
+        uploaded_names = await backend._upload_release_to_hidden_folder(
+            widget_id="test",
+            local_files=local_release_files,
+            release=LOCAL_RELEASE,
+            bucket_name=BUCKET_NAME,
+        )
+
+        assert uploaded_names is not None
+
+        hidden_folder = uploaded_names[0].split("/", 1)[0]
+        expected = {
+            f"{hidden_folder}/{name}": contents for name, contents in LOCAL_RELEASE_FILES.items()
+        }
+
+        assert sorted(uploaded_names) == sorted(expected)
+        assert {
+            blob.name: blob.download_as_text()
+            for blob in framed_bucket.list_blobs(prefix=f"{hidden_folder}/")
+        } == expected
+
+    @pytest.mark.asyncio
+    async def test_sets_content_types(
+        self, backend: FramedWidgetsBackend, framed_bucket: Bucket, local_release_files: list[str]
+    ) -> None:
+        """Verify content types are inferred from the file names."""
+        uploaded_names = await backend._upload_release_to_hidden_folder(
+            widget_id="test",
+            local_files=local_release_files,
+            release=LOCAL_RELEASE,
+            bucket_name=BUCKET_NAME,
+        )
+
+        assert uploaded_names is not None
+
+        expected_types = {"index.html": "text/html", "images/boop.png": "image/png"}
+
+        for name in uploaded_names:
+            suffix = name.split("/", 1)[1]
+
+            if suffix in expected_types:
+                blob = framed_bucket.get_blob(name)
+
+                assert blob is not None
+                assert blob.content_type == expected_types[suffix]
+
+    @pytest.mark.asyncio
+    async def test_hidden_folder_is_ignored_by_fetch(
+        self, backend: FramedWidgetsBackend, local_release_files: list[str]
+    ) -> None:
+        """Verify an uploaded hidden release is never served as the latest release."""
+        await backend._upload_release_to_hidden_folder(
+            widget_id="test",
+            local_files=local_release_files,
+            release=LOCAL_RELEASE,
+            bucket_name=BUCKET_NAME,
+        )
+
+        result = await backend.fetch()
+
+        # 2.0.0 is higher than any fixture release, but is hidden, so 1.4.0 is still served
+        assert str(result[0].url) == "https://framed.example.com/1.4.0/index.html"
+
+    @pytest.mark.asyncio
+    async def test_returns_none_when_bucket_missing(
+        self, backend: FramedWidgetsBackend, local_release_files: list[str]
+    ) -> None:
+        """Verify a real GCS failure returns None and reports to Sentry once."""
+        with patch(
+            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+        ) as mock_capture_message:
+            result = await backend._upload_release_to_hidden_folder(
+                widget_id="test",
+                local_files=local_release_files,
+                release=LOCAL_RELEASE,
+                bucket_name="bucket-does-not-exist",
+            )
+
+        assert result is None
+        mock_capture_message.assert_called_once()
