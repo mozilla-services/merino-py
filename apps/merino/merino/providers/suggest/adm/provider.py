@@ -232,6 +232,11 @@ class Provider(BaseProvider):
         index_manager = self.suggestion_content.index_manager
         full_keywords: set[str] = set()
         for idx_id in index_manager.list():
+            # Variant indexes (`{country}/{segment}/{variant}`) are never queried, and their
+            # keywords would stop normalization from rewriting a query into a default keyword.
+            # TODO: select the variant's terms once query() picks the index from the request.
+            if idx_id.count("/") > 1:
+                continue
             full_keywords.update(index_manager.full_keywords(idx_id))
         pipeline.update_mars_terms(full_keywords)
 
