@@ -5,10 +5,13 @@
 """Unit tests for the Framed Widgets backend."""
 
 import asyncio
+import freezegun
 import hashlib
 import json
 import pytest
 import logging
+
+import semver
 
 from pathlib import Path
 
@@ -247,6 +250,25 @@ class TestDownloadFileMetricsTimeoutHandler:
 
         statsd_mock.increment.assert_called_once_with(
             "providers.widgets.framed.download.timeout", tags={"widget": "test1"}
+        )
+
+
+class TestUploadFileMetricsTimeoutHandler:
+    """Test the upload_file_metrics_timeout_handler function."""
+
+    def test_upload_file_metrics_timeout_handler(
+        self, backend: FramedWidgetsBackend, statsd_mock
+    ) -> None:
+        """Verify only the widget id is tagged, even if the file path contains the suffix."""
+        task = MagicMock(spec=asyncio.Task)
+        task.get_name.return_value = (
+            f"{_ASYNC_TASK_NAME_PREFIX}test1{_ASYNC_TASK_NAME_SUFFIX}/local/dir/1.0.0/a#b.js"
+        )
+
+        backend.upload_file_metrics_timeout_handler([task])
+
+        statsd_mock.increment.assert_called_once_with(
+            "providers.widgets.framed.upload.timeout", tags={"widget": "test1"}
         )
 
 
@@ -1572,3 +1594,369 @@ class TestSummarizeWizScan:
     def test_missing_fields_are_none(self, wiz_json: Any, expected: dict[str, Any]) -> None:
         """Verify missing sections and fields map to None rather than raising."""
         assert FramedWidgetsBackend.summarize_wiz_scan(wiz_json) == expected
+
+
+class TestBuildFileUploadList:
+    """Test the static _build_file_upload_list function."""
+
+    HIDDEN_FOLDER = "_pre_release_20261208143005"
+
+    def test_maps_local_files_to_hidden_folder(self) -> None:
+        """Verify each local file is paired with its upload name in the hidden folder."""
+        local_files = [
+            "/local/abc/1.2.0/index.html",
+            "/local/abc/1.2.0/images/boop.png",
+            "/local/abc/1.2.0/assets/app-1.2.0.js",
+        ]
+
+        result = FramedWidgetsBackend._build_file_upload_list(
+            local_files=local_files, release="1.2.0", hidden_folder=self.HIDDEN_FOLDER
+        )
+
+        assert result == [
+            (local_files[0], f"{self.HIDDEN_FOLDER}/index.html"),
+            (local_files[1], f"{self.HIDDEN_FOLDER}/images/boop.png"),
+            (local_files[2], f"{self.HIDDEN_FOLDER}/assets/app-1.2.0.js"),
+        ]
+
+    def test_returns_none_if_any_file_is_invalid(self, caplog: LogCaptureFixture) -> None:
+        """Verify a single invalid local path fails the whole list."""
+        release = "1.2.0"
+
+        result = FramedWidgetsBackend._build_file_upload_list(
+            local_files=[f"/local/abc/{release}/index.html", "/local/abc/1.3.0/index.html"],
+            release=release,
+            hidden_folder=self.HIDDEN_FOLDER,
+        )
+
+        assert result is None
+
+    def test_returns_none_for_no_files(self) -> None:
+        """Verify an empty input returns None."""
+        assert (
+            FramedWidgetsBackend._build_file_upload_list(
+                local_files=[], release="1.2.0", hidden_folder=self.HIDDEN_FOLDER
+            )
+            is None
+        )
+
+
+class TestPrepareUploadFileName:
+    """Tests against the _prepare_upload_file_name function."""
+
+    def test_happy_path(self) -> None:
+        """Test the file name is generated as expected."""
+        release = "1.2.0"
+        file_path = f"/local/files/{release}/images/boop.png"
+        hidden_folder = "_pre_release_202612081503"
+
+        assert (
+            FramedWidgetsBackend._prepare_upload_file_name(
+                local_file_path=file_path, release=release, hidden_folder=hidden_folder
+            )
+            == f"{hidden_folder}/images/boop.png"
+        )
+
+    def test_happy_path_versioned_file_name(self) -> None:
+        """Test the file name is generated as expected when file name has a version."""
+        release = "1.2.0"
+        file_path = f"/local/files/{release}/images/beep-{release}.js"
+        hidden_folder = "_pre_release_202612081503"
+
+        assert (
+            FramedWidgetsBackend._prepare_upload_file_name(
+                local_file_path=file_path, release=release, hidden_folder=hidden_folder
+            )
+            == f"{hidden_folder}/images/beep-{release}.js"
+        )
+
+    @pytest.mark.parametrize(
+        ("file_path", "release", "hidden_folder"),
+        [
+            ("", "1.2.0", "_pre_release"),
+            ("/local/file/1.2.0/images/boop.png", "", "_pre_release"),
+            ("/local/file/1.2.0/images/boop.png", "1.2.0", ""),
+            ("", "", ""),
+            ("/local/file/missing_release", "1.2.0", "_pre_release"),
+        ],
+    )
+    def test_returns_none_if_any_params_empty_or_path_missing_release(
+        self, file_path: str, release: str, hidden_folder: str, caplog: LogCaptureFixture
+    ) -> None:
+        """Test that any empty param results in a None result."""
+        caplog.set_level(logging.WARNING)
+
+        assert (
+            FramedWidgetsBackend._prepare_upload_file_name(
+                local_file_path=file_path, release=release, hidden_folder=hidden_folder
+            )
+            is None
+        )
+
+        records = [
+            r for r in caplog.records if "Failed to create an upload file name" in r.message
+        ]
+
+        # process should stop after the first upload failure, so even though there are
+        # two files to upload, the process ends when the first fails
+        assert len(records) == 1
+        assert records[0].__dict__["file_path"] == file_path
+
+
+class TestCreateHiddenFolderName:
+    """Test the static _create_hidden_folder_name function."""
+
+    @freezegun.freeze_time("2026-12-08 14:30:05")
+    def test_formats_current_timestamp(self) -> None:
+        """Verify the folder name has the expected prefix and the current timestamp."""
+        assert FramedWidgetsBackend._create_hidden_folder_name() == "_pre_release_20261208143005"
+
+    @freezegun.freeze_time("2026-12-08 14:30:05")
+    def test_hidden_folder_is_not_valid_semver(self) -> None:
+        """Verify the hidden folder is not valid semver."""
+        hidden = FramedWidgetsBackend._create_hidden_folder_name()
+
+        # make sure it's not a valid semver
+        assert not semver.Version.is_valid(hidden)
+
+        # double check that if a semver gets in the path, it's ignored
+        assert FramedWidgetsBackend.get_highest_semver({f"{hidden}/1.2.0"}) is None
+
+
+class TestUploadReleaseToHiddenFolder:
+    """Test the _upload_release_to_hidden_folder function."""
+
+    HIDDEN_FOLDER = "_pre_release_20261208143005"
+    LOCAL_FILES = ["/local/abc/1.2.0/index.html", "/local/abc/1.2.0/images/boop.png"]
+
+    @pytest.mark.asyncio
+    @freezegun.freeze_time("2026-12-08 14:30:05")
+    async def test_happy_path(self, backend: FramedWidgetsBackend) -> None:
+        """Verify the upload files names are returned."""
+        with patch.object(
+            backend, "_upload_release_files", new=AsyncMock(return_value=True)
+        ) as mock_upload:
+            result = await backend._upload_release_to_hidden_folder(
+                widget_id="test1",
+                local_files=self.LOCAL_FILES,
+                release="1.2.0",
+                bucket_name="some-public-bucket",
+            )
+
+        assert result == [
+            f"{self.HIDDEN_FOLDER}/index.html",
+            f"{self.HIDDEN_FOLDER}/images/boop.png",
+        ]
+
+        mock_upload.assert_awaited_once_with(
+            widget_id="test1",
+            release="1.2.0",
+            files_to_upload=[
+                (self.LOCAL_FILES[0], f"{self.HIDDEN_FOLDER}/index.html"),
+                (self.LOCAL_FILES[1], f"{self.HIDDEN_FOLDER}/images/boop.png"),
+            ],
+            bucket_name="some-public-bucket",
+        )
+
+    @pytest.mark.asyncio
+    async def test_returns_none_if_upload_list_fails(self, backend: FramedWidgetsBackend) -> None:
+        """Verify an invalid local path skips the upload and reports to Sentry."""
+        with (
+            patch.object(backend, "_upload_release_files", new=AsyncMock()) as mock_upload,
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            result = await backend._upload_release_to_hidden_folder(
+                widget_id="test1",
+                # local path is 1.3.0, actual release is 1.2.0
+                local_files=["/local/abc/1.3.0/index.html"],
+                release="1.2.0",
+                bucket_name="some-public-bucket",
+            )
+
+        assert result is None
+        mock_upload.assert_not_awaited()
+        mock_capture_message.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_returns_none_if_upload_fails(self, backend: FramedWidgetsBackend) -> None:
+        """Verify a failed upload returns None and reports to Sentry once."""
+        with (
+            patch.object(backend, "_upload_release_files", new=AsyncMock(return_value=False)),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            result = await backend._upload_release_to_hidden_folder(
+                widget_id="test1",
+                local_files=self.LOCAL_FILES,
+                release="1.2.0",
+                bucket_name="some-public-bucket",
+            )
+
+        assert result is None
+        mock_capture_message.assert_called_once()
+
+
+class TestUploadReleaseFiles:
+    """Test the _upload_release_files function."""
+
+    FILES_TO_UPLOAD = [
+        ("/local/abc/1.2.0/index.html", "_pre_release_20261208143005/index.html"),
+        ("/local/abc/1.2.0/images/boop.png", "_pre_release_20261208143005/images/boop.png"),
+    ]
+
+    @pytest.mark.asyncio
+    async def test_returns_true_when_all_files_upload(self, backend: FramedWidgetsBackend) -> None:
+        """Verify every file is uploaded and True is returned."""
+        with patch.object(
+            backend, "_upload_release_file", new=AsyncMock(return_value=True)
+        ) as mock_upload:
+            result = await backend._upload_release_files(
+                widget_id="test1",
+                release="1.2.0",
+                files_to_upload=self.FILES_TO_UPLOAD,
+                bucket_name="some-public-bucket",
+            )
+
+        assert result is True
+        assert mock_upload.await_count == len(self.FILES_TO_UPLOAD)
+
+        mock_upload.assert_any_await(
+            local_file_path="/local/abc/1.2.0/index.html",
+            upload_file_name="_pre_release_20261208143005/index.html",
+            bucket_name="some-public-bucket",
+        )
+
+    @pytest.mark.asyncio
+    async def test_returns_false_when_a_file_fails(self, backend: FramedWidgetsBackend) -> None:
+        """Verify a single failed upload fails the whole release."""
+
+        # force the index.html file in self.FILES_TO_UPLOAD to fail
+        async def upload(local_file_path: str, upload_file_name: str, bucket_name: str) -> bool:
+            return not local_file_path.endswith("boop.png")
+
+        with patch.object(backend, "_upload_release_file", new=upload):
+            result = await backend._upload_release_files(
+                widget_id="test1",
+                release="1.2.0",
+                files_to_upload=self.FILES_TO_UPLOAD,
+                bucket_name="some-public-bucket",
+            )
+
+        assert result is False
+
+    @pytest.mark.asyncio
+    async def test_returns_false_and_logs_when_a_file_raises(
+        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
+    ) -> None:
+        """Verify an exception in an upload task fails the release and logs a warning."""
+        caplog.set_level(logging.WARNING)
+
+        async def upload(local_file_path: str, upload_file_name: str, bucket_name: str) -> bool:
+            raise RuntimeError("boom")
+
+        with patch.object(backend, "_upload_release_file", new=upload):
+            result = await backend._upload_release_files(
+                widget_id="test1",
+                release="1.2.0",
+                files_to_upload=self.FILES_TO_UPLOAD,
+                bucket_name="some-public-bucket",
+            )
+
+        assert result is False
+
+        records = [r for r in caplog.records if "failed to upload" in r.message]
+
+        # process should stop after the first upload failure, so even though there are
+        # two files to upload, the process ends when the first fails
+        assert len(records) == 1
+        assert records[0].__dict__["file"] == "/local/abc/1.2.0/index.html"
+        assert records[0].__dict__["exception"] == "boom"
+
+    @pytest.mark.asyncio
+    async def test_returns_false_and_records_metric_on_timeout(
+        self, backend: FramedWidgetsBackend, statsd_mock
+    ) -> None:
+        """Verify a timed out upload fails the release without raising and records a metric."""
+
+        # don't love time-based tests, but forces an upload to timeout
+        async def upload(local_file_path: str, upload_file_name: str, bucket_name: str) -> bool:
+            if local_file_path.endswith("boop.png"):
+                # much longer than the patched value of 0.01 below
+                await asyncio.sleep(10)
+
+            return True
+
+        with (
+            patch.object(backend, "_upload_release_file", new=upload),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed._upload_release_timeout", 0.01
+            ),
+        ):
+            result = await backend._upload_release_files(
+                widget_id="test1",
+                release="1.2.0",
+                files_to_upload=self.FILES_TO_UPLOAD,
+                bucket_name="some-public-bucket",
+            )
+
+        assert result is False
+
+        statsd_mock.increment.assert_called_once_with(
+            "providers.widgets.framed.upload.timeout", tags={"widget": "test1"}
+        )
+
+
+class TestUploadReleaseFile:
+    """Test the _upload_release_file function."""
+
+    @pytest.mark.asyncio
+    async def test_uploads_file_and_returns_true(self, backend: FramedWidgetsBackend) -> None:
+        """Verify the file is uploaded with the expected arguments and returns True."""
+        gcs_client = MagicMock()
+        gcs_client.upload_from_filename = AsyncMock()
+
+        with (
+            patch.object(backend, "gcs_client", gcs_client),
+            patch("merino.providers.widgets.iframed.backends.framed._upload_file_timeout", 42),
+        ):
+            result = await backend._upload_release_file(
+                local_file_path="/local/abc/1.2.0/index.html",
+                upload_file_name="_pre_release_20261208143005/index.html",
+                bucket_name="some-public-bucket",
+            )
+
+        assert result is True
+        gcs_client.upload_from_filename.assert_awaited_once_with(
+            bucket="some-public-bucket",
+            object_name="_pre_release_20261208143005/index.html",
+            filename="/local/abc/1.2.0/index.html",
+            timeout=42,
+        )
+
+    @pytest.mark.asyncio
+    async def test_returns_false_and_logs_on_error(
+        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
+    ) -> None:
+        """Verify an upload error is logged and returns False."""
+        caplog.set_level(logging.WARNING)
+
+        gcs_client = MagicMock()
+        gcs_client.upload_from_filename = AsyncMock(side_effect=RuntimeError("boom"))
+
+        with patch.object(backend, "gcs_client", gcs_client):
+            result = await backend._upload_release_file(
+                local_file_path="/local/abc/1.2.0/index.html",
+                upload_file_name="_pre_release_20261208143005/index.html",
+                bucket_name="some-public-bucket",
+            )
+
+        assert result is False
+
+        records = [r for r in caplog.records if "Failed to upload" in r.message]
+
+        assert len(records) == 1
+        assert records[0].__dict__["bucket"] == "some-public-bucket"
+        assert records[0].__dict__["error"] == "boom"

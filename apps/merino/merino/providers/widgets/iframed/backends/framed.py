@@ -11,6 +11,7 @@ import semver
 import sentry_sdk
 import tempfile
 
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 from pydantic import HttpUrl
@@ -31,6 +32,8 @@ logger = logging.getLogger(__name__)
 _download_file_timeout = settings.widgets.providers.framed.download_file_timeout
 _download_release_timeout = settings.widgets.providers.framed.download_release_timeout
 _fetch_widgets_timeout = settings.widgets.providers.framed.fetch_widgets_timeout
+_upload_file_timeout = settings.widgets.providers.framed.upload_file_timeout
+_upload_release_timeout = settings.widgets.providers.framed.upload_release_timeout
 _wiz_client_id = settings.widgets.providers.framed.wiz_client_id
 _wiz_client_secret = settings.widgets.providers.framed.wiz_client_secret
 _wiz_scan_timeout = settings.widgets.providers.framed.wiz_scan_timeout
@@ -129,6 +132,19 @@ class FramedWidgetsBackend:
 
             self.metrics_client.increment(
                 "providers.widgets.framed.download.timeout", tags={"widget": widget_id}
+            )
+
+    def upload_file_metrics_timeout_handler(self, tasks: list[asyncio.Task]) -> None:
+        """Timeout handler to record metrics for timed out file upload."""
+        for task in tasks:
+            widget_id = (
+                task.get_name()
+                .removeprefix(_ASYNC_TASK_NAME_PREFIX)
+                .split(_ASYNC_TASK_NAME_SUFFIX, 1)[0]
+            )
+
+            self.metrics_client.increment(
+                "providers.widgets.framed.upload.timeout", tags={"widget": widget_id}
             )
 
     async def _build_widget_response(self, widget: FramedWidgetGCS) -> FramedWidgetResponse | None:
@@ -416,6 +432,185 @@ class FramedWidgetsBackend:
 
         logger.info(f"{widget_id} release {release} passed Wiz scan.")
         return True
+
+    async def _upload_release_to_hidden_folder(
+        self, widget_id: str, local_files: list[str], release: str, bucket_name: str
+    ) -> list[str] | None:
+        """Upload a verified release to a 'hidden' folder in a public-facing bucket. Any failed file upload fails
+        the process and sends a single Sentry error. Returns a list of uploaded file names on success, None on failure.
+        """
+        # create a 'hidden' folder name
+        hidden_folder = FramedWidgetsBackend._create_hidden_folder_name()
+
+        # build the tuple of files to upload - (local file path, destination file name)
+        files_to_upload = FramedWidgetsBackend._build_file_upload_list(
+            local_files=local_files, release=release, hidden_folder=hidden_folder
+        )
+
+        # if we couldn't create the list, exit
+        if files_to_upload is None:
+            sentry_sdk.capture_message(
+                "Failed to create a list of files to upload",
+                level="error",
+                scope=lambda scope: scope.set_context(
+                    "file upload list failure",
+                    {"widget_id": widget_id, "release": release, "hidden_folder": hidden_folder},
+                ),
+            )
+
+            return None
+
+        # if we couldn't upload all release files, exit
+        if not await self._upload_release_files(
+            widget_id=widget_id,
+            release=release,
+            files_to_upload=files_to_upload,
+            bucket_name=bucket_name,
+        ):
+            sentry_sdk.capture_message(
+                "Failed to upload the widget release",
+                level="error",
+                scope=lambda scope: scope.set_context(
+                    "release upload failure",
+                    {"widget_id": widget_id, "release": release, "hidden_folder": hidden_folder},
+                ),
+            )
+
+            # TODO: clean up hidden folder files that may have landed in GCS
+            # https://mozilla-hub.atlassian.net/browse/HNT-4414
+
+            return None
+
+        # return the list of uploaded files to be renamed
+        return [upload_file_name for _, upload_file_name in files_to_upload]
+
+    async def _upload_release_files(
+        self,
+        widget_id: str,
+        release: str,
+        files_to_upload: list[tuple[str, str]],
+        bucket_name: str,
+    ) -> bool:
+        """Upload all release files to a public-facing bucket."""
+        wrapped_tasks = [
+            asyncio.create_task(
+                self._upload_release_file(
+                    local_file_path=local_file_path,
+                    upload_file_name=upload_file_name,
+                    bucket_name=bucket_name,
+                ),
+                name=f"{_ASYNC_TASK_NAME_PREFIX}{widget_id}{_ASYNC_TASK_NAME_SUFFIX}{local_file_path}",
+            )
+            for local_file_path, upload_file_name in files_to_upload
+        ]
+
+        await task_runner.gather(
+            wrapped_tasks,
+            timeout=_upload_release_timeout,
+            timeout_cb=self.upload_file_metrics_timeout_handler,
+        )
+
+        # each file has a sibling task, so we can group these into tuples
+        for file_paths, task in zip(files_to_upload, wrapped_tasks):
+            if not task.done() or task.cancelled() or task.exception() is not None:
+                # if any file in the list fails to upload, the process as a whole should exit, so we return False
+                logger.warning(
+                    "Framed widget release file failed to upload",
+                    extra={
+                        "widget_id": widget_id,
+                        "release": release,
+                        "file": file_paths[0],
+                        "exception": str(task.exception())
+                        if task.done() and not task.cancelled()
+                        else None,
+                    },
+                )
+
+                return False
+
+            # task.result() is the result of _upload_release_file - True or False
+            # if False, the entire upload fails - exit early
+            if not task.result():
+                return False
+
+        return True
+
+    async def _upload_release_file(
+        self, local_file_path: str, upload_file_name: str, bucket_name: str
+    ) -> bool:
+        """Upload a file to GCS."""
+        try:
+            await self.gcs_client.upload_from_filename(
+                bucket=bucket_name,
+                object_name=upload_file_name,
+                filename=local_file_path,
+                timeout=_upload_file_timeout,
+            )
+        except Exception as e:
+            logger.warning(
+                "Failed to upload framed widget file",
+                extra={
+                    "local_file_path": local_file_path,
+                    "upload_file_name": upload_file_name,
+                    "bucket": bucket_name,
+                    "error": str(e),
+                },
+            )
+
+            return False
+
+        return True
+
+    @staticmethod
+    def _build_file_upload_list(
+        local_files: list[str], release: str, hidden_folder: str
+    ) -> list[tuple[str, str]] | None:
+        """Build a tuple of files to upload - (local file path, destination file path). Returns None on failure."""
+        files_to_upload: list[tuple[str, str]] = []
+
+        # build a list of tuples (local file path, destination upload name)
+        for local_file_path in local_files:
+            # get the upload file name (including "path" - which, in GCS, is just a part of the name)
+            upload_file_name = FramedWidgetsBackend._prepare_upload_file_name(
+                local_file_path=local_file_path, release=release, hidden_folder=hidden_folder
+            )
+
+            # if an upload file name couldn't be generated, treat the entire upload as a failure
+            if upload_file_name is None:
+                return None
+
+            files_to_upload.append((local_file_path, upload_file_name))
+
+        return files_to_upload if len(files_to_upload) else None
+
+    @staticmethod
+    def _prepare_upload_file_name(
+        local_file_path: str, release: str, hidden_folder: str
+    ) -> str | None:
+        """Create a GCS file name from a local file path, to be placed in a 'hidden' folder. Returns the intended GCS filename on success or None on failure."""
+        # get just the file name, without the local file path prefix or the release prefix
+        file_path_parts = local_file_path.split(f"/{release}/", maxsplit=1)
+
+        # sanity check - was the release actually in the local file path?
+        # and was a hidden folder value actually passed in?
+        if len(file_path_parts) != 2 or not hidden_folder:
+            logger.warning(
+                "Failed to create an upload file name for Widget release - invalid file_path/release combination",
+                extra={
+                    "file_path": local_file_path,
+                    "release": release,
+                    "hidden_folder": hidden_folder,
+                },
+            )
+
+            return None
+
+        return f"{hidden_folder}/{file_path_parts[1]}"
+
+    @staticmethod
+    def _create_hidden_folder_name() -> str:
+        """Create a 'hidden' (e.g. non-semver) folder name for uploading to GCS."""
+        return f"_pre_release_{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}"
 
     @staticmethod
     def _report_wiz_failure(
