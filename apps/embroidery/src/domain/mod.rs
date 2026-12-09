@@ -62,7 +62,7 @@ mod image;
 mod job;
 mod uri;
 
-pub use entity::{Entity, EntityId, FetchStatus};
+pub use entity::{Entity, EntityId};
 pub use image::{Format, Image, ImageId, Origin, Role, Variant};
 pub use job::{Job, RunOutcome};
 pub use uri::{Kind, Uri, UriError};

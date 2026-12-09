@@ -10,7 +10,7 @@ mod common;
 
 use common::TestDb;
 use embroidery::{
-    domain::{EntityId, FetchStatus, Format, Job, Kind, Origin, Role, RunOutcome, Uri, Variant},
+    domain::{EntityId, Format, Job, Kind, Origin, Role, RunOutcome, Uri, Variant},
     infra::db::{self, DbError, EntityRepo, ImageRepo, JobRunRepo, MIGRATOR, StartupError},
 };
 use serde::Serialize;
@@ -64,6 +64,44 @@ async fn insert_image(
     .await
 }
 
+async fn insert_job_run(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("INSERT INTO job_runs (job) VALUES ('scraper') RETURNING id")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn insert_attempt(
+    pool: &PgPool,
+    entity_id: i64,
+    run_id: i64,
+    outcome: &str,
+    error_class: Option<&str>,
+    error: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO fetch_attempts (entity_id, run_id, outcome, error_class, error)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(entity_id)
+    .bind(run_id)
+    .bind(outcome)
+    .bind(error_class)
+    .bind(error)
+    .execute(pool)
+    .await
+    .map(drop)
+}
+
+async fn insert_demand(pool: &PgPool, entity_id: i64, caller: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO entity_demand (entity_id, requested_by) VALUES ($1, $2)")
+        .bind(entity_id)
+        .bind(caller)
+        .execute(pool)
+        .await
+        .map(drop)
+}
+
 async fn count(pool: &PgPool, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
@@ -85,7 +123,14 @@ async fn migrate_creates_seed_rows_and_a_second_run_applies_nothing() {
     assert_eq!(count(pool, "SELECT count(*) FROM kinds").await, 3);
     assert_eq!(count(pool, "SELECT count(*) FROM image_roles").await, 2);
     assert_eq!(count(pool, "SELECT count(*) FROM image_variants").await, 3);
-    for table in ["entities", "images", "blocklist", "job_runs"] {
+    for table in [
+        "entities",
+        "images",
+        "blocklist",
+        "job_runs",
+        "fetch_attempts",
+        "entity_demand",
+    ] {
         let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
             .bind(table)
             .fetch_one(pool)
@@ -220,11 +265,114 @@ async fn superseded_duplicate_and_other_variant_are_accepted() {
 }
 
 #[tokio::test]
-async fn deleting_an_entity_deletes_its_images() {
+async fn attempt_has_an_error_class_iff_it_failed() {
+    let db = TestDb::migrated().await;
+    let pool = db.pool();
+    let entity = insert_entity(pool, 1, "apple.com").await.unwrap();
+    let run = insert_job_run(pool).await;
+
+    insert_attempt(pool, entity, run, "succeeded", None, None)
+        .await
+        .unwrap();
+    insert_attempt(
+        pool,
+        entity,
+        run,
+        "failed",
+        Some("http_status"),
+        Some("404"),
+    )
+    .await
+    .unwrap();
+    insert_attempt(pool, entity, run, "failed", Some("timeout"), None)
+        .await
+        .unwrap();
+
+    let rejected = [
+        ("failed", None, None),
+        ("failed", None, Some("404")),
+        ("succeeded", Some("timeout"), None),
+        ("succeeded", None, Some("404")),
+        ("failed", Some(""), None),
+        ("skipped", None, None),
+    ];
+    for (outcome, class, error) in rejected {
+        let err = insert_attempt(pool, entity, run, outcome, class, error)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            sqlstate(&err),
+            CHECK_VIOLATION,
+            "{outcome} {class:?} {error:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn attempt_error_over_500_chars_is_rejected() {
+    let db = TestDb::migrated().await;
+    let pool = db.pool();
+    let entity = insert_entity(pool, 1, "apple.com").await.unwrap();
+    let run = insert_job_run(pool).await;
+
+    let err = insert_attempt(
+        pool,
+        entity,
+        run,
+        "failed",
+        Some("http_status"),
+        Some(&"x".repeat(501)),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(sqlstate(&err), CHECK_VIOLATION);
+}
+
+#[tokio::test]
+async fn attempt_for_unknown_run_is_rejected() {
+    let db = TestDb::migrated().await;
+    let entity = insert_entity(db.pool(), 1, "apple.com").await.unwrap();
+
+    let err = insert_attempt(db.pool(), entity, 99, "succeeded", None, None)
+        .await
+        .unwrap_err();
+
+    assert_eq!(sqlstate(&err), FOREIGN_KEY_VIOLATION);
+}
+
+#[tokio::test]
+async fn demand_is_one_row_per_caller_with_a_name() {
+    let db = TestDb::migrated().await;
+    let pool = db.pool();
+    let entity = insert_entity(pool, 1, "apple.com").await.unwrap();
+    insert_demand(pool, entity, "merino-manifest")
+        .await
+        .unwrap();
+    insert_demand(pool, entity, "operator").await.unwrap();
+
+    let duplicate = insert_demand(pool, entity, "merino-manifest")
+        .await
+        .unwrap_err();
+    let empty = insert_demand(pool, entity, "").await.unwrap_err();
+
+    assert_eq!(sqlstate(&duplicate), UNIQUE_VIOLATION);
+    assert_eq!(sqlstate(&empty), CHECK_VIOLATION);
+}
+
+#[tokio::test]
+async fn deleting_an_entity_deletes_its_images_attempts_and_demand() {
     let db = TestDb::migrated().await;
     let entity = insert_entity(db.pool(), 1, "apple.com").await.unwrap();
     insert_image(db.pool(), entity, 1, 1, false).await.unwrap();
     insert_image(db.pool(), entity, 1, 1, true).await.unwrap();
+    let run = insert_job_run(db.pool()).await;
+    insert_attempt(db.pool(), entity, run, "succeeded", None, None)
+        .await
+        .unwrap();
+    insert_demand(db.pool(), entity, "merino-manifest")
+        .await
+        .unwrap();
 
     sqlx::query("DELETE FROM entities WHERE id = $1")
         .bind(entity)
@@ -233,6 +381,14 @@ async fn deleting_an_entity_deletes_its_images() {
         .unwrap();
 
     assert_eq!(count(db.pool(), "SELECT count(*) FROM images").await, 0);
+    assert_eq!(
+        count(db.pool(), "SELECT count(*) FROM fetch_attempts").await,
+        0
+    );
+    assert_eq!(
+        count(db.pool(), "SELECT count(*) FROM entity_demand").await,
+        0
+    );
 }
 
 #[tokio::test]
@@ -383,8 +539,22 @@ async fn register_inserts_once_and_returns_the_same_entity() {
     assert_eq!(first, found);
     assert_eq!(first.uri.kind(), Kind::Airline);
     assert_eq!(first.uri.key(), "DL");
-    assert_eq!(first.status, FetchStatus::Pending);
     assert_eq!(count(db.pool(), "SELECT count(*) FROM entities").await, 1);
+}
+
+#[tokio::test]
+async fn register_schedules_fetched_kinds_only() {
+    let db = TestDb::migrated().await;
+    let repo = EntityRepo::new(db.pool().clone());
+
+    let domain = repo
+        .register(&"domain:apple.com".parse().unwrap())
+        .await
+        .unwrap();
+    let airline = repo.register(&"airline:dl".parse().unwrap()).await.unwrap();
+
+    assert!(domain.next_attempt_at.is_some());
+    assert_eq!(airline.next_attempt_at, None);
 }
 
 #[tokio::test]
@@ -441,18 +611,26 @@ async fn job_run_finishes_once_with_its_stats() {
 #[tokio::test]
 async fn unreadable_row_fails_loudly() {
     let db = TestDb::migrated().await;
-    // A status a newer release could write; this binary has no variant for it.
-    sqlx::query("ALTER TABLE entities DROP CONSTRAINT entities_status_check")
-        .execute(db.pool())
+    let pool = db.pool();
+    let entity = insert_entity(pool, 1, "apple.com").await.unwrap();
+    // A format a newer release could write; this binary has no variant for it.
+    sqlx::query("ALTER TABLE images DROP CONSTRAINT images_format_check")
+        .execute(pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO entities (kind_id, key, status) VALUES (1, 'apple.com', 'archived')")
-        .execute(db.pool())
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO images (entity_id, role_id, variant_id, format, blob_key, content_sha256,
+                             origin)
+         VALUES ($1, 1, 1, 'avif', 'favicons/x.avif', $2, 'crawl')",
+    )
+    .bind(entity)
+    .bind(SHA256)
+    .execute(pool)
+    .await
+    .unwrap();
 
-    let err = EntityRepo::new(db.pool().clone())
-        .find_by_uri(&"domain:apple.com".parse().unwrap())
+    let err = ImageRepo::new(pool.clone())
+        .current_for_entity(EntityId(entity))
         .await
         .unwrap_err();
 

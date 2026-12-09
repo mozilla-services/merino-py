@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO entities (kind_id, key)\n             VALUES ($1, $2)\n             ON CONFLICT (kind_id, key) DO NOTHING\n             RETURNING id, kind_id, key, display_name, status, next_attempt_at, failure_count,\n                       last_error, created_at, updated_at",
+  "query": "INSERT INTO entities (kind_id, key, next_attempt_at)\n             VALUES ($1, $2, CASE WHEN $3 THEN now() END)\n             ON CONFLICT (kind_id, key) DO NOTHING\n             RETURNING id, kind_id, key, display_name, next_attempt_at, created_at, updated_at",
   "describe": {
     "columns": [
       {
@@ -49,17 +49,6 @@
       },
       {
         "ordinal": 4,
-        "name": "status",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "entities",
-            "name": "status"
-          }
-        }
-      },
-      {
-        "ordinal": 5,
         "name": "next_attempt_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -70,29 +59,7 @@
         }
       },
       {
-        "ordinal": 6,
-        "name": "failure_count",
-        "type_info": "Int4",
-        "origin": {
-          "Table": {
-            "table": "entities",
-            "name": "failure_count"
-          }
-        }
-      },
-      {
-        "ordinal": 7,
-        "name": "last_error",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "entities",
-            "name": "last_error"
-          }
-        }
-      },
-      {
-        "ordinal": 8,
+        "ordinal": 5,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -103,7 +70,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 6,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -117,7 +84,8 @@
     "parameters": {
       "Left": [
         "Int2",
-        "Text"
+        "Text",
+        "Bool"
       ]
     },
     "nullable": [
@@ -125,13 +93,10 @@
       false,
       false,
       true,
-      false,
-      true,
-      false,
       true,
       false,
       false
     ]
   },
-  "hash": "ff8ec1a06778ab1a1f593045ce91769845f71b3d2721747db313c72a255b9902"
+  "hash": "a58c05aa8b71e2fc839b31692b5412c24a5c89e60fb7b88e206b3100e8ef3439"
 }

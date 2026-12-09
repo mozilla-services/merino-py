@@ -7,16 +7,15 @@ CREATE TABLE entities (
     display_name       TEXT,                              -- 'Delta Air Lines'; NULL for domains
     attrs              JSONB       NOT NULL DEFAULT '{}', -- domain: {"title": …, "final_url": …}
 
-    -- Fetch state. next_attempt_at IS NULL means "never fetched automatically" (curated kinds).
-    status             TEXT        NOT NULL DEFAULT 'pending'
-                                   CHECK (status IN ('pending', 'ready', 'unavailable')),
-    next_attempt_at    TIMESTAMPTZ DEFAULT now(),
-    failure_count      INT         NOT NULL DEFAULT 0 CHECK (failure_count >= 0),
-    last_error         TEXT,
-
-    -- Demand: who asked, and when someone last asked.
-    requested_by       TEXT[]      NOT NULL DEFAULT '{}', -- caller names, e.g. 'merino-manifest'
-    last_requested_at  TIMESTAMPTZ,
+    -- Scheduling only. Fetch history lives in `fetch_attempts` and demand in `entity_demand`, so
+    -- lookups don't write to this table and these columns hold no state that's meaningless for
+    -- curated kinds. Whether an entity has an image is whether `images` has a current row for it.
+    --
+    -- NULL means "never fetched automatically": curated kinds, and blocked domains.
+    next_attempt_at    TIMESTAMPTZ,
+    -- Backoff counts only the failures after this point and after the last success. The refresh
+    -- endpoint and the catalog sync set it to give an entity a fresh start.
+    backoff_reset_at   TIMESTAMPTZ,
 
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- Set by the trigger in 20261110000400_updated_at_trigger.sql.

@@ -35,6 +35,16 @@ impl Kind {
             Self::Sports => "sports",
         }
     }
+
+    /// Whether the scraper fetches entities of this kind on a schedule. Curated kinds get their
+    /// images from the catalog, so registering one must not schedule a fetch.
+    #[must_use]
+    pub fn is_fetched(self) -> bool {
+        match self {
+            Self::Domain => true,
+            Self::Airline | Self::Sports => false,
+        }
+    }
 }
 
 impl fmt::Display for Kind {

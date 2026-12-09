@@ -9,8 +9,8 @@ use time::OffsetDateTime;
 
 use super::lookup::{self, Lookup};
 use crate::domain::{
-    Entity, EntityId, FetchStatus, Format, Image, ImageId, Kind, Origin, Role, UnknownName, Uri,
-    UriError, Variant,
+    Entity, EntityId, Format, Image, ImageId, Kind, Origin, Role, UnknownName, Uri, UriError,
+    Variant,
 };
 
 #[derive(Debug)]
@@ -19,10 +19,7 @@ pub(super) struct EntityRow {
     pub(super) kind_id: i16,
     pub(super) key: String,
     pub(super) display_name: Option<String>,
-    pub(super) status: String,
     pub(super) next_attempt_at: Option<OffsetDateTime>,
-    pub(super) failure_count: i32,
-    pub(super) last_error: Option<String>,
     pub(super) created_at: OffsetDateTime,
     pub(super) updated_at: OffsetDateTime,
 }
@@ -92,10 +89,7 @@ impl TryFrom<EntityRow> for Entity {
                 id: EntityId(row.id),
                 uri: Uri::new(kind, &row.key).map_err(CorruptReason::InvalidKey)?,
                 display_name: row.display_name,
-                status: name::<FetchStatus>("status", &row.status)?,
                 next_attempt_at: row.next_attempt_at,
-                failure_count: unsigned("failure_count", row.failure_count)?,
-                last_error: row.last_error,
                 created_at: row.created_at,
                 updated_at: row.updated_at,
             })
@@ -148,10 +142,7 @@ mod tests {
             kind_id: Kind::Domain.id(),
             key: "apple.com".to_owned(),
             display_name: None,
-            status: "pending".to_owned(),
             next_attempt_at: None,
-            failure_count: 0,
-            last_error: None,
             created_at: OffsetDateTime::UNIX_EPOCH,
             updated_at: OffsetDateTime::UNIX_EPOCH,
         }
@@ -162,7 +153,6 @@ mod tests {
         let entity = Entity::try_from(entity_row()).unwrap();
 
         assert_eq!(entity.uri.to_string(), "domain:apple.com");
-        assert_eq!(entity.status, FetchStatus::Pending);
     }
 
     #[test]
@@ -188,24 +178,6 @@ mod tests {
     }
 
     #[test]
-    fn unknown_status_fails() {
-        let row = EntityRow {
-            status: "archived".to_owned(),
-            ..entity_row()
-        };
-
-        let err = Entity::try_from(row).unwrap_err();
-
-        assert!(matches!(
-            err.reason,
-            CorruptReason::UnknownName {
-                column: "status",
-                ..
-            }
-        ));
-    }
-
-    #[test]
     fn key_that_fails_normalization_fails() {
         let row = EntityRow {
             key: "not a host".to_owned(),
@@ -218,14 +190,31 @@ mod tests {
     }
 
     #[test]
-    fn negative_failure_count_fails() {
-        let row = EntityRow {
-            failure_count: -1,
-            ..entity_row()
+    fn negative_width_fails() {
+        let row = ImageRow {
+            id: 3,
+            entity_id: 7,
+            role_id: Role::Icon.id(),
+            variant_id: Variant::Default.id(),
+            format: "png".to_owned(),
+            width: Some(-1),
+            height: None,
+            blob_key: "favicons/x.png".to_owned(),
+            content_sha256: "0".repeat(64),
+            origin: "crawl".to_owned(),
+            source_url: None,
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            superseded_at: None,
         };
 
-        let err = Entity::try_from(row).unwrap_err();
+        let err = Image::try_from(row).unwrap_err();
 
-        assert!(matches!(err.reason, CorruptReason::OutOfRange { .. }));
+        assert!(matches!(
+            err.reason,
+            CorruptReason::OutOfRange {
+                column: "width",
+                value: -1
+            }
+        ));
     }
 }

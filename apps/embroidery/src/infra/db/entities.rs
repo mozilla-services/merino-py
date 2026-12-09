@@ -24,8 +24,7 @@ impl EntityRepo {
     pub async fn find_by_uri(&self, uri: &Uri) -> Result<Option<Entity>, DbError> {
         let row = sqlx::query_as!(
             EntityRow,
-            "SELECT id, kind_id, key, display_name, status, next_attempt_at, failure_count,
-                    last_error, created_at, updated_at
+            "SELECT id, kind_id, key, display_name, next_attempt_at, created_at, updated_at
              FROM entities
              WHERE kind_id = $1 AND key = $2",
             uri.kind().id(),
@@ -36,8 +35,9 @@ impl EntityRepo {
         Ok(row.map(Entity::try_from).transpose()?)
     }
 
-    /// Returns the entity for `uri`, inserting it as `pending` if it doesn't exist. An existing row
-    /// is returned unchanged, so repeated registrations don't touch `updated_at`.
+    /// Returns the entity for `uri`, inserting it if it doesn't exist. A new entity of a fetched
+    /// kind is due at once; one of a curated kind is never scheduled. An existing row is returned
+    /// unchanged, so repeated registrations don't touch `updated_at`.
     ///
     /// # Errors
     ///
@@ -49,13 +49,13 @@ impl EntityRepo {
         // after the statement started; the SELECT therefore runs as its own statement.
         let row = sqlx::query_as!(
             EntityRow,
-            "INSERT INTO entities (kind_id, key)
-             VALUES ($1, $2)
+            "INSERT INTO entities (kind_id, key, next_attempt_at)
+             VALUES ($1, $2, CASE WHEN $3 THEN now() END)
              ON CONFLICT (kind_id, key) DO NOTHING
-             RETURNING id, kind_id, key, display_name, status, next_attempt_at, failure_count,
-                       last_error, created_at, updated_at",
+             RETURNING id, kind_id, key, display_name, next_attempt_at, created_at, updated_at",
             uri.kind().id(),
             uri.key(),
+            uri.kind().is_fetched(),
         )
         .fetch_optional(&self.pool)
         .await?;

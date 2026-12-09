@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, kind_id, key, display_name, status, next_attempt_at, failure_count,\n                    last_error, created_at, updated_at\n             FROM entities\n             WHERE kind_id = $1 AND key = $2",
+  "query": "SELECT id, kind_id, key, display_name, next_attempt_at, created_at, updated_at\n             FROM entities\n             WHERE kind_id = $1 AND key = $2",
   "describe": {
     "columns": [
       {
@@ -49,17 +49,6 @@
       },
       {
         "ordinal": 4,
-        "name": "status",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "entities",
-            "name": "status"
-          }
-        }
-      },
-      {
-        "ordinal": 5,
         "name": "next_attempt_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -70,29 +59,7 @@
         }
       },
       {
-        "ordinal": 6,
-        "name": "failure_count",
-        "type_info": "Int4",
-        "origin": {
-          "Table": {
-            "table": "entities",
-            "name": "failure_count"
-          }
-        }
-      },
-      {
-        "ordinal": 7,
-        "name": "last_error",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "entities",
-            "name": "last_error"
-          }
-        }
-      },
-      {
-        "ordinal": 8,
+        "ordinal": 5,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -103,7 +70,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 6,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -125,13 +92,10 @@
       false,
       false,
       true,
-      false,
-      true,
-      false,
       true,
       false,
       false
     ]
   },
-  "hash": "15a957058536b0e4f89eefc5315e2e46450ea1107a774bdab89c83f013f451b2"
+  "hash": "952e04855c514ab139d4bd43136d63c556a0d02287fd9532c0be3b3a2810b368"
 }
