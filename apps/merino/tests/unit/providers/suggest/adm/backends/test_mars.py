@@ -282,6 +282,59 @@ async def test_fetch_partial_update(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.Response(
+            status_code=404, request=httpx.Request(method="GET", url="http://test-mars-api/data")
+        ),
+        httpx.ConnectError("Connection refused"),
+    ],
+    ids=["not_found", "connection_error"],
+)
+async def test_fetch_skips_failed_segment(
+    mocker: MockerFixture,
+    mars_backend: MarsBackend,
+    suggestion_response: httpx.Response,
+    failure: httpx.Response | httpx.ConnectError,
+) -> None:
+    """A segment that fails to load does not stop the other segments from loading."""
+    mocker.patch(
+        "merino.providers.suggest.adm.backends.mars.settings.mars.countries", ["US", "DE"]
+    )
+    mocker.patch.object(httpx.AsyncClient, "get", side_effect=[suggestion_response, failure])
+
+    suggestion_content = await mars_backend.fetch()
+
+    assert suggestion_content.index_manager.has(DEFAULT_IDX_ID)
+    assert not suggestion_content.index_manager.has(f"DE/{DEFAULT_SEGMENT}")
+    assert ICON_URL in suggestion_content.icons
+
+
+@pytest.mark.asyncio
+async def test_fetch_keeps_last_index_of_failed_segment(
+    mocker: MockerFixture,
+    mars_backend: MarsBackend,
+    suggestion_response: httpx.Response,
+) -> None:
+    """A segment that fails on a resync keeps serving the index it last loaded."""
+    mocker.patch.object(httpx.AsyncClient, "get", return_value=suggestion_response)
+    await mars_backend.fetch()
+    mocker.patch(
+        "merino.providers.suggest.adm.backends.mars.settings.mars.countries", ["US", "DE"]
+    )
+    not_found = httpx.Response(
+        status_code=404, request=httpx.Request(method="GET", url="http://test-mars-api/data")
+    )
+    mocker.patch.object(httpx.AsyncClient, "get", side_effect=[not_found, suggestion_response])
+
+    suggestion_content = await mars_backend.fetch()
+
+    assert suggestion_content.index_manager.has(DEFAULT_IDX_ID)
+    assert suggestion_content.index_manager.has(f"DE/{DEFAULT_SEGMENT}")
+
+
+@pytest.mark.asyncio
 async def test_fetch_with_index_build_fail(
     caplog: LogCaptureFixture,
     filter_caplog: FilterCaplogFixture,

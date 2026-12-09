@@ -21,6 +21,7 @@ from merino.providers.suggest.adm.backends.protocol import (
 )
 from merino_common.utils.http_client import create_http_client
 from merino.utils.icon_processor import IconProcessor
+from merino.utils.task_runner import gather
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +179,8 @@ class MarsBackend:
     ) -> defaultdict[str, dict[SegmentType, str]]:
         """Get suggestion data from all segments concurrently.
 
-        Iterate over config-driven country x form_factor segments.
+        Iterate over config-driven country x form_factor segments. A segment that fails is
+        skipped, so it keeps serving the index from its last successful fetch.
 
         Args:
             segments: List of (country, segment, form_factor, idx_id) tuples.
@@ -187,25 +189,36 @@ class MarsBackend:
             Nested dict mapping country -> segment -> raw JSON text.
 
         Raises:
-            MarsError: Failed request to the MARS API.
+            MarsError: Every segment failed to fetch.
         """
-        tasks: list[tuple[str, SegmentType, Task[str | None]]] = []
-        try:
-            async with asyncio.TaskGroup() as task_group:
-                for country, segment, form_factor, idx_id in segments:
-                    task: Task[str | None] = task_group.create_task(
-                        self.get_suggestion_data(country, form_factor, idx_id)
-                    )
-                    tasks.append((country, segment, task))
-        except ExceptionGroup as error_group:
-            raise MarsError(error_group.exceptions)
+        tasks: list[tuple[str, SegmentType, str, Task[str | None]]] = [
+            (
+                country,
+                segment,
+                idx_id,
+                asyncio.create_task(self.get_suggestion_data(country, form_factor, idx_id)),
+            )
+            for country, segment, form_factor, idx_id in segments
+        ]
+        await gather([task for *_, task in tasks])
 
         suggestions: defaultdict[str, dict[SegmentType, str]] = defaultdict(dict)
+        errors: list[BaseException] = []
 
-        for country, segment, task in tasks:
+        for country, segment, idx_id, task in tasks:
+            if (error := task.exception()) is not None:
+                errors.append(error)
+                logger.warning(
+                    f"Unable to fetch MARS suggestions for {idx_id}",
+                    extra={"error message": f"{error}"},
+                )
+                continue
             result = task.result()
             if result is not None:
                 suggestions[country][segment] = result
+
+        if errors and len(errors) == len(tasks):
+            raise MarsError(errors)
 
         return suggestions
 
