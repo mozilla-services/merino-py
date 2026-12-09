@@ -53,6 +53,7 @@ from merino.providers.suggest.sports.backends.sportsdata.common.elastic import (
     SportsDataStore,
     ElasticCredentials,
 )
+from merino.providers.suggest.sports_v2.provider import Provider as SportsV2Provider
 from merino.providers.suggest.yelp.backends.yelp import YelpBackend
 from merino.utils.blocklists import TOP_PICKS_BLOCKLIST, WIKIPEDIA_TITLE_BLOCKLIST
 from merino_common.utils.http_client import create_http_client
@@ -349,6 +350,12 @@ def _create_provider(provider_id: str, setting: Settings) -> BaseProvider:
                 enabled_by_default=setting.enabled_by_default,
                 resync_interval_sec=setting.resync_interval_sec,
                 cron_interval_sec=setting.cron_interval_sec,
+            )
+        case ProviderType.SPORTS if settings.providers.sports_v2.enabled:
+            return SportsV2Provider(
+                name=provider_id,
+                enabled_by_default=setting.enabled_by_default,
+                query_timeout_sec=settings.providers.sports_v2.query_timeout_sec,
             )
         case ProviderType.SPORTS:
             intent_words = [
