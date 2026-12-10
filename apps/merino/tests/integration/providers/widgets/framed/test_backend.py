@@ -210,8 +210,7 @@ class TestPromoteWidgetsLatestRelease:
 
         # the "test" widget has no quarantine bucket, so it is skipped
         assert result == {"test-quarantine": "skipped"}
-        process.assert_awaited_once()
-        assert process.await_args.args[1] == "1.4.0"
+        process.assert_awaited_once_with(backend.widgets_manifest[-1], "1.4.0")
 
     @pytest.mark.asyncio
     async def test_error_and_logs_to_sentry_when_bucket_lookup_fails(
