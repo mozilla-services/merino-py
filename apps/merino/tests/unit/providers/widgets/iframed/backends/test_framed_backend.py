@@ -714,6 +714,8 @@ class TestProcessRelease:
     RELEASE = "1.0.0"
     FILES = ["1.0.0/SHA256SUMS", "1.0.0/index.html"]
     CONTENTS = b"<html></html>"
+    HIDDEN_FOLDER = "_pre_release_20261208143005"
+    REMOTE_FILES = [f"{HIDDEN_FOLDER}/index.html"]
 
     @pytest.fixture(autouse=True)
     def info_logs(self, caplog: LogCaptureFixture) -> None:
@@ -727,10 +729,19 @@ class TestProcessRelease:
 
     @pytest.fixture(name="gcs")
     def fixture_gcs(self, backend: FramedWidgetsBackend, sha256sums: list[tuple[str, str]]):
-        """Patch the GCS lookups and file downloads with a release that passes every check.
+        """Patch the GCS lookups, downloads, and uploads with a release that passes every check.
 
         Downloads write real files to the temp dir so checksum verification runs for real.
+        Set `public_files` or `quarantine_files` on the yielded mock to change bucket listings.
         """
+        mocks = MagicMock(public_files=[], quarantine_files=list(self.FILES))
+
+        # return either public facing or quarantine bucket files, depending on which
+        # bucket name was given.
+        async def fake_list_files(release: str, bucket_name: str) -> list[str]:
+            if bucket_name == WIDGET_MANIFEST[0].bucket_name:
+                return list(mocks.public_files)
+            return list(mocks.quarantine_files)
 
         async def fake_download(
             widget: FramedWidgetGCS, release: str, files: list[str], tmp_dir: str
@@ -747,7 +758,7 @@ class TestProcessRelease:
             patch.object(
                 backend,
                 "_get_release_files_from_bucket",
-                new=AsyncMock(return_value=list(self.FILES)),
+                new=AsyncMock(side_effect=fake_list_files),
             ) as list_files,
             patch.object(
                 backend, "_get_sha256sums", new=AsyncMock(return_value=sha256sums)
@@ -756,13 +767,27 @@ class TestProcessRelease:
                 backend, "_download_release_files", side_effect=fake_download
             ) as download,
             patch.object(backend, "wiz_scan", new=AsyncMock(return_value=True)) as wiz_scan,
+            patch.object(
+                FramedWidgetsBackend,
+                "_create_hidden_folder_name",
+                return_value=self.HIDDEN_FOLDER,
+            ),
+            patch.object(
+                backend,
+                "_upload_release_to_hidden_folder",
+                new=AsyncMock(return_value=list(self.REMOTE_FILES)),
+            ) as upload,
+            patch.object(
+                backend, "_promote_hidden_release_to_semver", new=AsyncMock(return_value=True)
+            ) as promote,
         ):
-            yield MagicMock(
-                list_files=list_files,
-                get_sha256sums=get_sha256sums,
-                download=download,
-                wiz_scan=wiz_scan,
-            )
+            mocks.list_files = list_files
+            mocks.get_sha256sums = get_sha256sums
+            mocks.download = download
+            mocks.wiz_scan = wiz_scan
+            mocks.upload = upload
+            mocks.promote = promote
+            yield mocks
 
     async def _process(self, backend: FramedWidgetsBackend) -> str:
         return await backend._process_release(widget=WIDGET_MANIFEST[0], release=self.RELEASE)
@@ -771,13 +796,15 @@ class TestProcessRelease:
     async def test_passes_all_checks(
         self, backend: FramedWidgetsBackend, gcs: MagicMock, sentry: MagicMock
     ) -> None:
-        """Verify a release passing every check is skipped (uploading isn't implemented yet)."""
-        # temporary result check while dev is in progress - will need to be updated later
-        assert await self._process(backend) == "skipped"
+        """Verify a release passing every check is uploaded and promoted."""
+        assert await self._process(backend) == "promoted"
 
-        gcs.list_files.assert_awaited_once_with(
-            semver="1.0.0", bucket_name="test quarantine bucket 1"
-        )
+        # public bucket is checked first, then the quarantine bucket
+        assert gcs.list_files.await_args_list == [
+            call(release="1.0.0", bucket_name="test bucket 1"),
+            call(release="1.0.0", bucket_name="test quarantine bucket 1"),
+        ]
+
         gcs.get_sha256sums.assert_awaited_once_with(
             semver="1.0.0", bucket_name="test quarantine bucket 1"
         )
@@ -792,8 +819,37 @@ class TestProcessRelease:
         assert gcs.wiz_scan.call_args.kwargs["widget_id"] == "test1"
         assert gcs.wiz_scan.call_args.kwargs["release"] == "1.0.0"
 
+        # verified files are uploaded to the hidden folder in the public bucket
+        gcs.upload.assert_awaited_once()
+        upload_kwargs = gcs.upload.call_args.kwargs
+        assert upload_kwargs["widget_id"] == "test1"
+        assert upload_kwargs["release"] == "1.0.0"
+        assert upload_kwargs["hidden_folder"] == self.HIDDEN_FOLDER
+        assert upload_kwargs["bucket_name"] == "test bucket 1"
+        assert [Path(f).name for f in upload_kwargs["local_files"]] == ["index.html"]
+
+        gcs.promote.assert_awaited_once_with(
+            widget_id="test1",
+            hidden_folder=self.HIDDEN_FOLDER,
+            remote_files=self.REMOTE_FILES,
+            release="1.0.0",
+            bucket_name="test bucket 1",
+        )
+
         sentry.capture_exception.assert_not_called()
         sentry.capture_message.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_promotes_when_partially_public(
+        self, backend: FramedWidgetsBackend, gcs: MagicMock
+    ) -> None:
+        """Verify a partially promoted release isn't skipped, and is promoted again."""
+        gcs.public_files = ["1.0.0/other.html"]
+
+        assert await self._process(backend) == "promoted"
+
+        gcs.upload.assert_awaited_once()
+        gcs.promote.assert_awaited_once()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -810,7 +866,7 @@ class TestProcessRelease:
         files: list[str],
     ) -> None:
         """Verify the release errors early when SHA256SUMS isn't at the release root."""
-        gcs.list_files.return_value = files
+        gcs.quarantine_files = files
 
         assert await self._process(backend) == "error"
 
@@ -902,6 +958,46 @@ class TestProcessRelease:
         assert await self._process(backend) == "error"
 
         gcs.wiz_scan.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_skipped_when_already_public(
+        self, backend: FramedWidgetsBackend, gcs: MagicMock, sentry: MagicMock
+    ) -> None:
+        """Verify a release already in the public bucket is skipped without further checks."""
+        gcs.public_files = ["1.0.0/index.html"]
+
+        assert await self._process(backend) == "skipped"
+
+        assert gcs.list_files.await_args_list == [
+            call(release="1.0.0", bucket_name="test bucket 1"),
+            call(release="1.0.0", bucket_name="test quarantine bucket 1"),
+        ]
+        gcs.get_sha256sums.assert_not_called()
+        gcs.download.assert_not_called()
+        gcs.upload.assert_not_called()
+        sentry.capture_message.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_error_when_upload_fails(
+        self, backend: FramedWidgetsBackend, gcs: MagicMock
+    ) -> None:
+        """Verify the release errors, without promotion, when the hidden folder upload fails."""
+        gcs.upload.return_value = None
+
+        assert await self._process(backend) == "error"
+
+        gcs.promote.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_error_when_promotion_fails(
+        self, backend: FramedWidgetsBackend, gcs: MagicMock
+    ) -> None:
+        """Verify the release errors when promoting the hidden folder to semver fails."""
+        gcs.promote.return_value = False
+
+        assert await self._process(backend) == "error"
+
+        gcs.promote.assert_awaited_once()
 
 
 class TestGetSha256sums:
@@ -1911,7 +2007,6 @@ class TestUploadReleaseToHiddenFolder:
     LOCAL_FILES = ["/local/abc/1.2.0/index.html", "/local/abc/1.2.0/images/boop.png"]
 
     @pytest.mark.asyncio
-    @freezegun.freeze_time("2026-12-08 14:30:05")
     async def test_happy_path(self, backend: FramedWidgetsBackend) -> None:
         """Verify the upload files names are returned."""
         with patch.object(
@@ -1921,6 +2016,7 @@ class TestUploadReleaseToHiddenFolder:
                 widget_id="test1",
                 local_files=self.LOCAL_FILES,
                 release="1.2.0",
+                hidden_folder=self.HIDDEN_FOLDER,
                 bucket_name="some-public-bucket",
             )
 
@@ -1953,6 +2049,7 @@ class TestUploadReleaseToHiddenFolder:
                 # local path is 1.3.0, actual release is 1.2.0
                 local_files=["/local/abc/1.3.0/index.html"],
                 release="1.2.0",
+                hidden_folder=self.HIDDEN_FOLDER,
                 bucket_name="some-public-bucket",
             )
 
@@ -1974,6 +2071,7 @@ class TestUploadReleaseToHiddenFolder:
                 widget_id="test1",
                 local_files=self.LOCAL_FILES,
                 release="1.2.0",
+                hidden_folder=self.HIDDEN_FOLDER,
                 bucket_name="some-public-bucket",
             )
 
@@ -2519,7 +2617,7 @@ class TestDeleteRemoteFolder:
         ):
             assert await self._delete_remote_folder_proxy(backend) is True
 
-        mock_listing.assert_awaited_once_with(semver=self.FOLDER, bucket_name=self.BUCKET)
+        mock_listing.assert_awaited_once_with(release=self.FOLDER, bucket_name=self.BUCKET)
 
         # make sure each file was passed to the _delete_file function
         assert sorted(c.kwargs["file_name"] for c in mock_delete_file.await_args_list) == sorted(
@@ -2601,3 +2699,32 @@ class TestDeleteRemoteFolder:
             patch("merino.providers.widgets.iframed.backends.framed._delete_folder_timeout", 0.01),
         ):
             assert await self._delete_remote_folder_proxy(backend) is False
+
+
+class TestReleaseAlreadyPromoted:
+    """Test the static _release_already_promoted function."""
+
+    QUARANTINE_FILES = ["1.2.0/SHA256SUMS", "1.2.0/index.html", "1.2.0/assets/app.js"]
+
+    @pytest.mark.parametrize(
+        ("public_files", "expected"),
+        [
+            (["1.2.0/index.html", "1.2.0/assets/app.js"], True),
+            (["1.2.0/assets/app.js", "1.2.0/index.html"], True),
+            (["1.2.0/index.html"], False),
+            (["1.2.0/index.html", "1.2.0/assets/app.js", "1.2.0/extra.js"], False),
+            (["1.2.0/index.html", "1.2.0/other.js"], False),
+            ([], False),
+        ],
+        ids=["complete", "order-independent", "partial", "extra-file", "same-count", "empty"],
+    )
+    def test_already_promoted(self, public_files: list[str], expected: bool) -> None:
+        """Verify a release is promoted only when public files match quarantine minus SHA256SUMS."""
+        assert (
+            FramedWidgetsBackend._release_already_promoted(
+                public_files=public_files,
+                quarantine_files=self.QUARANTINE_FILES,
+                sha256sums_file="1.2.0/SHA256SUMS",
+            )
+            is expected
+        )

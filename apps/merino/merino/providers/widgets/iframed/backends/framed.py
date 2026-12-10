@@ -253,33 +253,41 @@ class FramedWidgetsBackend:
         return results
 
     async def _process_release(self, widget: FramedWidgetGCS, release: str) -> PromotionStatus:
-        """Attempt to promote a semver release from a quarantine bucket to a public-facing bucket.
-
-        Steps:
-        1. list the release files in the quarantine bucket
-        2. download and parse the SHA256SUMS file
-        3. verify every file listed in SHA256SUMS exists in the quarantine bucket
-        4. download the release locally
-        5. verify the hash of every downloaded file matches SHA256SUMS
-        6. scan the downloaded release with Wiz
-
-        Not yet implemented: checking the release doesn't already exist in the public-facing
-        bucket, and uploading the release to it. Until then, a release that passes every check
-        is reported as "skipped".
-        """
-        bucket_name = widget.quarantine_bucket_name
-        files = await self._get_release_files_from_bucket(semver=release, bucket_name=bucket_name)
+        """Attempt to promote a semver release from a quarantine bucket to a public-facing bucket."""
         sha256sums_file = f"{release}/SHA256SUMS"
 
+        # first check - make sure the release is not yet in the public facing bucket
+        public_files = await self._get_release_files_from_bucket(
+            release=release, bucket_name=widget.bucket_name
+        )
+
+        quarantine_files = await self._get_release_files_from_bucket(
+            release=release, bucket_name=widget.quarantine_bucket_name
+        )
+
+        # if the whole release is already in the public-facing bucket, skip.
+        if FramedWidgetsBackend._release_already_promoted(
+            public_files=public_files,
+            quarantine_files=quarantine_files,
+            sha256sums_file=sha256sums_file,
+        ):
+            logger.info(
+                "Widget promotion skipped - already promoted",
+                extra={"widget_id": widget.id, "release": release},
+            )
+            return "skipped"
+
         # if SHA256SUMS is missing, exit early. should be a rare edge case, but good to check.
-        if sha256sums_file not in files:
+        if sha256sums_file not in quarantine_files:
             FramedWidgetsBackend._report_release_failure(
-                widget.id, release, "missing SHA256SUMS file", context={"files": files}
+                widget.id, release, "missing SHA256SUMS file", context={"files": quarantine_files}
             )
             return "error"
 
         try:
-            sha256sums = await self._get_sha256sums(semver=release, bucket_name=bucket_name)
+            sha256sums = await self._get_sha256sums(
+                semver=release, bucket_name=widget.quarantine_bucket_name
+            )
         except Exception as ex:
             # covers both download failures and a malformed SHA256SUMS file.
             FramedWidgetsBackend._report_release_failure(
@@ -287,20 +295,27 @@ class FramedWidgetsBackend:
             )
             return "error"
 
-        if not FramedWidgetsBackend.verify_release_completeness(sha256sums, files, release):
+        if not FramedWidgetsBackend.verify_release_completeness(
+            sha256sums, quarantine_files, release
+        ):
             FramedWidgetsBackend._report_release_failure(
-                widget.id, release, "files in GCS don't match SHA256SUMS", context={"files": files}
+                widget.id,
+                release,
+                "files in GCS don't match SHA256SUMS",
+                context={"files": quarantine_files},
             )
             return "error"
 
         # SHA256SUMS was already downloaded and parsed above. it isn't listed in itself, and does
         # not need to be uploaded to the public-facing bucket, so it isn't downloaded again.
-        files.remove(sha256sums_file)
+        quarantine_files.remove(sha256sums_file)
 
         # download the release to a temp dir and check all files.
         # this "with" context will delete all files in tmpdir_name once the context ends, so we don't have to do any additional cleanup.
         with tempfile.TemporaryDirectory() as tmpdir_name:
-            local_files = await self._download_release_files(widget, release, files, tmpdir_name)
+            local_files = await self._download_release_files(
+                widget, release, quarantine_files, tmpdir_name
+            )
 
             if local_files is None:
                 FramedWidgetsBackend._report_release_failure(
@@ -322,12 +337,46 @@ class FramedWidgetsBackend:
             ):
                 return "error"
 
-            # TODO: verify the release doesn't already exist in the public-facing bucket.
-            # TODO: upload local_files to the public-facing bucket.
+            # excellent! the release passes all the tests - now time to upload it to the public facing bucket (but into a "hidden" folder first)
 
-            # default to skipped until uploading is implemented
-            logger.info(f"{widget.id} release {release} passed all checks. Looking good.")
-            return "skipped"
+            # create a 'hidden' folder name
+            hidden_folder = FramedWidgetsBackend._create_hidden_folder_name()
+
+            remote_files = await self._upload_release_to_hidden_folder(
+                widget_id=widget.id,
+                local_files=local_files,
+                release=release,
+                hidden_folder=hidden_folder,
+                bucket_name=widget.bucket_name,
+            )
+
+            # if the upload failed, the status is error.
+            # _upload_release_to_hidden_folder handles Sentry calls.
+            if remote_files is None:
+                return "error"
+
+            # the release is now in a "hidden" folder in the public facing bucket - next step
+            # is to copy that release to the proper semver-named folder. this step also cleans up (deletes) the hidden folder.
+
+            release_promoted = await self._promote_hidden_release_to_semver(
+                widget_id=widget.id,
+                hidden_folder=hidden_folder,
+                remote_files=remote_files,
+                release=release,
+                bucket_name=widget.bucket_name,
+            )
+
+            # if the release promotion failed, the status is "error".
+            # again, _promote_hidden_release_to_semver handles Sentry calls.
+            if not release_promoted:
+                return "error"
+
+            # if all the above succeeded, we have a promoted release. good job by everyone.
+            logger.info(
+                "Widget release promoted!",
+                extra={"widget_id": widget.id, "release": release, "bucket": widget.bucket_name},
+            )
+            return "promoted"
 
     async def _download_release_files(
         self, widget: FramedWidgetGCS, release: str, files: list[str], tmp_dir: str
@@ -394,13 +443,13 @@ class FramedWidgetsBackend:
 
         return local_path
 
-    async def _get_release_files_from_bucket(self, semver: str, bucket_name: str) -> list[str]:
+    async def _get_release_files_from_bucket(self, release: str, bucket_name: str) -> list[str]:
         """Get all files in the given semver folder. Used to see if a release was already promoted (public-facing bucket) and to get all files from quarantine bucket for verification."""
         bucket = Bucket(storage=self.gcs_client, name=bucket_name)
 
         # get all blobs matching the given release's semver prefix
         # the prefix must end with a slash so we don't get false positives
-        blobs = await bucket.list_blobs(prefix=f"{semver}/")
+        blobs = await bucket.list_blobs(prefix=f"{release}/")
 
         # make sure we don't return any "empty" directories
         return [blob for blob in blobs if not blob.endswith("/")]
@@ -484,14 +533,16 @@ class FramedWidgetsBackend:
         return True
 
     async def _upload_release_to_hidden_folder(
-        self, widget_id: str, local_files: list[str], release: str, bucket_name: str
+        self,
+        widget_id: str,
+        local_files: list[str],
+        release: str,
+        hidden_folder: str,
+        bucket_name: str,
     ) -> list[str] | None:
         """Upload a verified release to a 'hidden' folder in a public-facing bucket. Any failed file upload fails
         the process and sends a single Sentry error. Returns a list of uploaded file names on success, None on failure.
         """
-        # create a 'hidden' folder name
-        hidden_folder = FramedWidgetsBackend._create_hidden_folder_name()
-
         # build the tuple of files to upload - (local file path, destination file name)
         files_to_upload = FramedWidgetsBackend._build_file_upload_list(
             local_files=local_files, release=release, hidden_folder=hidden_folder
@@ -777,7 +828,7 @@ class FramedWidgetsBackend:
         """Delete every file in a GCS folder. Returns True on success, False on failure. Used to clean up failed upload and/or rename."""
         try:
             file_names = await self._get_release_files_from_bucket(
-                semver=folder, bucket_name=bucket_name
+                release=folder, bucket_name=bucket_name
             )
         except Exception as e:
             logger.warning(
@@ -816,6 +867,17 @@ class FramedWidgetsBackend:
             return False
 
         return True
+
+    @staticmethod
+    def _release_already_promoted(
+        public_files: list[str], quarantine_files: list[str], sha256sums_file: str
+    ) -> bool:
+        """Determine if the quarantine release already exists in the public-facing bucket."""
+        # for a release to be considered already promoted, it should have all the quarantine
+        # files, minus the SHA256SUMs file.
+        expected_public_files = set(quarantine_files) - {sha256sums_file}
+
+        return bool(public_files and set(public_files) == expected_public_files)
 
     @staticmethod
     def _build_file_rename_list(
