@@ -197,6 +197,10 @@ pubsub_topic = "projects/moz-fx-merino-nonprod-db57/topics/merino-fleece-sanitiz
 # Whether or not the cron to monitor GCS buckets is enabled.
 cron_enabled = true
 
+# MERINO_WIDGETS__PROVIDERS__FRAMED__PROMOTER_ENABLED
+# Whether or not the promoter job promotes framed widget releases from quarantine buckets.
+promoter_enabled = true
+
 # MERINO_WIDGETS__PROVIDERS__FRAMED__BUCKET_NAME_KAYAK_TRAVEL
 bucket_name_kayak_travel = "merino-widgets-kayak-travel-public-stage"
 # MERINO_WIDGETS__PROVIDERS__FRAMED__BUCKET_NAME_WREXHAMAFC

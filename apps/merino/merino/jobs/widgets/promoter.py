@@ -2,19 +2,15 @@
 
 import asyncio
 import logging
-import subprocess  # nosec
 
 import typer
 
+from merino.configs import settings
 from merino.providers.widgets import get_framed_widgets_provider, init_framed_widget_provider
 from merino.providers.widgets.iframed.backends.protocol import PromotionStatus
-from merino.configs import settings
 
-
-# pull in wiz creds for verification
-_wiz_client_id = settings.widgets.providers.framed.wiz_client_id
-_wiz_client_secret = settings.widgets.providers.framed.wiz_client_secret
-
+# only enabled in stage while the promotion process is validated
+_promoter_enabled = settings.widgets.providers.framed.promoter_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -37,23 +33,13 @@ async def _framed_widget_promote_job() -> dict[str, PromotionStatus] | None:  # 
 
 
 @cli.command("promote")
-def promote():  # pragma: no cover
-    """Stub CLI entry point for promoting framed widgets."""
+def promote() -> None:  # pragma: no cover
+    """CLI entry point for promoting framed widgets."""
+    # exit before initializing the provider, so nothing is set up when promotion is disabled
+    if not _promoter_enabled:
+        return
+
     logger.info("Initializing framed widget provider and running promote.")
     promotion_results = asyncio.run(_framed_widget_promote_job())
 
     logger.info("Promotion job finished", extra={"results": promotion_results})
-
-    # verify wiz cli is present and executes
-    wiz_result = subprocess.run(
-        ["/usr/local/bin/wizcli", "--help"], capture_output=True, check=True
-    )  # nosec
-
-    logger.info("Wiz CLI verified", extra={"returncode": wiz_result.returncode})
-
-    # verify wiz secrets were injected properly
-    if not _wiz_client_id:
-        logger.info("Wiz client ID missing")
-
-    if not _wiz_client_secret:
-        logger.info("Wiz client secret missing")
