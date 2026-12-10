@@ -36,13 +36,12 @@ class Provider:
 
     def __init__(
         self,
-        # the backend will be None if the GCS client fails to initialize
+        # the backend is None when the provider is disabled
         backend: FramedWidgetsBackend | None,
         cron_interval_sec: float,
         metrics_client: aiodogstatsd.Client,
         name: str,
         resync_interval_sec: float,
-        cron_enabled: bool = False,
         enabled: bool = False,
         **kwargs: Any,
     ) -> None:
@@ -51,7 +50,6 @@ class Provider:
         self.metrics_client = metrics_client
         self.name = name
         self.resync_interval_sec = resync_interval_sec
-        self._cron_enabled = cron_enabled
         self._enabled = enabled
         self._inject_particle = _inject_particle
 
@@ -62,7 +60,7 @@ class Provider:
 
     async def initialize(self) -> None:
         """Initialize cron job and await a fetch for cold starts."""
-        if self._enabled and self._cron_enabled:
+        if self._enabled:
             # just so a failure in _fetch doesn't take down the whole pod...
             try:
                 # wait for data on cold starts
@@ -97,9 +95,8 @@ class Provider:
 
     async def _fetch(self) -> None:
         """Fetch latest framed widget releases."""
-        # if the GCS client failed to initialize, we can't fetch.
-        # note that this is a redundant check given how the provider is
-        # initialized, but it's worthwhile here to make intention clear.
+        # the backend is None when the provider is disabled, in which case there's nothing to fetch.
+        # this is redundant given initialize() only fetches when enabled, but makes intent clear.
         if self.backend is None:  # pragma: no cover
             return
 
@@ -115,13 +112,6 @@ class Provider:
 
         # if the provider is not enabled, return response with no widget data.
         if not self._enabled:
-            return response
-
-        # legacy - ability to return hard-coded widget data when the cron is off
-        # TODO: remove - https://mozilla-hub.atlassian.net/browse/HNT-4232
-        if not self._cron_enabled:
-            response.widgets = Provider.fake_widget_manifest()
-
             return response
 
         # create a new list for each response so we don't append particle into self.widgets_response
@@ -141,98 +131,6 @@ class Provider:
         response.widgets = widgets
 
         return response
-
-    @staticmethod
-    def fake_widget_manifest() -> list[FramedWidgetResponse]:  # pragma no cover
-        """Return hard-coded list of widgets. Used for testing."""
-        if settings.current_env.lower() == "production":
-            widgets = [
-                FramedWidgetResponse(
-                    id="crossword",
-                    vendor="particle",
-                    enabled=True,
-                    url=HttpUrl(
-                        "https://prod-games-particle.merino.prod.webservices.mozgcp.net/index.html"
-                    ),
-                ),
-                FramedWidgetResponse(
-                    id="horoscopes",
-                    vendor="yahoo",
-                    enabled=True,
-                    url=HttpUrl(
-                        "https://prod-widgets-yahoo-horoscope.merino.prod.webservices.mozgcp.net/1.13.20261119191951/index.html"
-                    ),
-                ),
-                FramedWidgetResponse(
-                    id="solitaire",
-                    vendor="yahoo",
-                    enabled=True,
-                    url=HttpUrl(
-                        "https://prod-widgets-yahoo-solitaire.merino.prod.webservices.mozgcp.net/1.9.0/index.html"
-                    ),
-                ),
-                FramedWidgetResponse(
-                    id="travel",
-                    vendor="mozilla",
-                    enabled=True,
-                    url=HttpUrl(
-                        "https://prod-widgets-kayak-travel.merino.prod.webservices.mozgcp.net/1.6.202611192001/index.html"
-                    ),
-                ),
-                FramedWidgetResponse(
-                    id="wrexhamAFC",
-                    vendor="mozilla",
-                    enabled=True,
-                    url=HttpUrl(
-                        "https://prod-widgets-wrexhamafc.merino.prod.webservices.mozgcp.net/1.3.202611192000/index.html"
-                    ),
-                ),
-            ]
-        else:
-            widgets = [
-                FramedWidgetResponse(
-                    id="crossword",
-                    vendor="particle",
-                    enabled=True,
-                    url=HttpUrl(
-                        "https://stage-games-particle.merino.nonprod.webservices.mozgcp.net/index.html"
-                    ),
-                ),
-                FramedWidgetResponse(
-                    id="horoscopes",
-                    vendor="yahoo",
-                    enabled=True,
-                    url=HttpUrl(
-                        "https://stage-widgets-yahoo-horoscope.merino.nonprod.webservices.mozgcp.net/1.13.20261119190859/index.html"
-                    ),
-                ),
-                FramedWidgetResponse(
-                    id="solitaire",
-                    vendor="yahoo",
-                    enabled=True,
-                    url=HttpUrl(
-                        "https://stage-widgets-yahoo-solitaire.merino.nonprod.webservices.mozgcp.net/1.9.0/index.html"
-                    ),
-                ),
-                FramedWidgetResponse(
-                    id="travel",
-                    vendor="mozilla",
-                    enabled=True,
-                    url=HttpUrl(
-                        "https://stage-widgets-kayak-travel.merino.nonprod.webservices.mozgcp.net/1.6.202611192001/index.html"
-                    ),
-                ),
-                FramedWidgetResponse(
-                    id="wrexhamAFC",
-                    vendor="mozilla",
-                    enabled=True,
-                    url=HttpUrl(
-                        "https://stage-widgets-wrexhamafc.merino.nonprod.webservices.mozgcp.net/1.3.202611192000/index.html"
-                    ),
-                ),
-            ]
-
-        return widgets
 
     async def promote_widgets(
         self,

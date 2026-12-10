@@ -19,7 +19,7 @@ CACHE_CONTROL = f"public, max-age={_TTL}, s-maxage={_TTL}"
 def test_returns_widgets(
     client: TestClient, framed_widgets_provider: FramedWidgetsProvider
 ) -> None:
-    """Serves the hard-coded widgets response, passing through the default locale."""
+    """Serves the widgets fetched from GCS, passing through the default locale."""
     widgets = [
         FramedWidgetResponse(
             enabled=True, id="test1", vendor="mozilla", url=HttpUrl("https://mozilla.org/")
@@ -29,7 +29,6 @@ def test_returns_widgets(
         ),
     ]
 
-    framed_widgets_provider._cron_enabled = True
     framed_widgets_provider._inject_particle = False
 
     framed_widgets_provider.widgets_response = widgets
@@ -50,7 +49,6 @@ def test_no_cache_when_fetch_returns_no_widgets(
     client: TestClient, framed_widgets_provider: FramedWidgetsProvider
 ) -> None:
     """Cache-control is no-store when fetched widgets are empty."""
-    framed_widgets_provider._cron_enabled = True
     framed_widgets_provider._inject_particle = True
 
     framed_widgets_provider.widgets_response = []

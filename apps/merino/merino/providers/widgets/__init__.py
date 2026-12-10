@@ -20,7 +20,6 @@ _wrexham_provider: WrexhamProvider | None = None
 _wrexham_cache_ttls = settings.widgets.providers.wrexham.cache_ttls
 
 _framed_widgets_provider: FramedWidgetsProvider | None = None
-_framed_widgets_provider_cron_enabled = settings.widgets.providers.framed.cron_enabled
 _framed_widgets_provider_enabled = settings.widgets.providers.framed.enabled
 _framed_widgets_provider_cron_interval_sec = settings.widgets.providers.framed.cron_interval_sec
 _framed_widgets_provider_resync_interval_sec = (
@@ -79,9 +78,10 @@ async def init_framed_widget_provider() -> None:
     global _framed_widgets_provider
 
     backend: FramedWidgetsBackend | None = None
-    cron_enabled = _framed_widgets_provider_cron_enabled
+    enabled = _framed_widgets_provider_enabled
 
-    if cron_enabled:
+    # only create the backend (and its GCS client) when the provider will use it
+    if enabled:
         backend = FramedWidgetsBackend(
             metrics_client=get_metrics_client(),
             gcs_client=get_storage_client(),
@@ -89,9 +89,8 @@ async def init_framed_widget_provider() -> None:
 
     _framed_widgets_provider = FramedWidgetsProvider(
         backend=backend,
-        cron_enabled=cron_enabled,
         cron_interval_sec=_framed_widgets_provider_cron_interval_sec,
-        enabled=_framed_widgets_provider_enabled,
+        enabled=enabled,
         metrics_client=get_metrics_client(),
         name="iframed Widgets Provider",
         resync_interval_sec=_framed_widgets_provider_resync_interval_sec,

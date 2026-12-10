@@ -1498,12 +1498,9 @@ wiz_client_id = ""
 wiz_client_secret = ""
 
 # MERINO_WIDGETS__PROVIDERS__FRAMED__ENABLED
-# Whether this provider is enabled. Enabled by default.
+# Whether this provider is enabled. Enabled by default. When enabled, a cron monitors the
+# GCS buckets for the latest widget releases. When disabled, the API returns no widgets.
 enabled = true
-
-# MERINO_WIDGETS__PROVIDERS__FRAMED__CRON_ENABLED
-# Whether or not the cron to monitor GCS buckets is enabled. Disabed by default.
-cron_enabled = false
 
 # MERINO_WIDGETS__PROVIDERS__FRAMED__PROMOTER_ENABLED
 # Whether or not the promoter job promotes framed widget releases from quarantine buckets.
