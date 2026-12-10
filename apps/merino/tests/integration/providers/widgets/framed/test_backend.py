@@ -252,7 +252,7 @@ class TestReleaseExistsInBucket:
     ) -> None:
         """Verify files are returned if any in the bucket match the release prefix."""
         result = await backend._get_release_files_from_bucket(
-            semver=RELEASES[0], bucket_name=BUCKET_NAME
+            release=RELEASES[0], bucket_name=BUCKET_NAME
         )
 
         assert len(result) > 0
@@ -263,7 +263,7 @@ class TestReleaseExistsInBucket:
     ) -> None:
         """Verify no files are returned if none in the bucket match the release prefix."""
         result = await backend._get_release_files_from_bucket(
-            semver=f"{RELEASES[0]}123", bucket_name=BUCKET_NAME
+            release=f"{RELEASES[0]}123", bucket_name=BUCKET_NAME
         )
 
         assert len(result) == 0
@@ -364,6 +364,8 @@ def fixture_local_release_files(tmp_path: Path) -> list[str]:
 class TestUploadReleaseToHiddenFolder:
     """Tests against the _upload_release_to_hidden_folder function."""
 
+    HIDDEN_FOLDER = "_pre_release_20261208143005"
+
     @pytest.mark.asyncio
     async def test_uploads_all_files_to_hidden_folder(
         self, backend: FramedWidgetsBackend, framed_bucket: Bucket, local_release_files: list[str]
@@ -373,20 +375,21 @@ class TestUploadReleaseToHiddenFolder:
             widget_id="test",
             local_files=local_release_files,
             release=LOCAL_RELEASE,
+            hidden_folder=self.HIDDEN_FOLDER,
             bucket_name=BUCKET_NAME,
         )
 
         assert uploaded_names is not None
 
-        hidden_folder = uploaded_names[0].split("/", 1)[0]
         expected = {
-            f"{hidden_folder}/{name}": contents for name, contents in LOCAL_RELEASE_FILES.items()
+            f"{self.HIDDEN_FOLDER}/{name}": contents
+            for name, contents in LOCAL_RELEASE_FILES.items()
         }
 
         assert sorted(uploaded_names) == sorted(expected)
         assert {
             blob.name: blob.download_as_text()
-            for blob in framed_bucket.list_blobs(prefix=f"{hidden_folder}/")
+            for blob in framed_bucket.list_blobs(prefix=f"{self.HIDDEN_FOLDER}/")
         } == expected
 
     @pytest.mark.asyncio
@@ -398,6 +401,7 @@ class TestUploadReleaseToHiddenFolder:
             widget_id="test",
             local_files=local_release_files,
             release=LOCAL_RELEASE,
+            hidden_folder=self.HIDDEN_FOLDER,
             bucket_name=BUCKET_NAME,
         )
 
@@ -423,6 +427,7 @@ class TestUploadReleaseToHiddenFolder:
             widget_id="test",
             local_files=local_release_files,
             release=LOCAL_RELEASE,
+            hidden_folder=self.HIDDEN_FOLDER,
             bucket_name=BUCKET_NAME,
         )
 
@@ -443,6 +448,7 @@ class TestUploadReleaseToHiddenFolder:
                 widget_id="test",
                 local_files=local_release_files,
                 release=LOCAL_RELEASE,
+                hidden_folder=self.HIDDEN_FOLDER,
                 bucket_name="bucket-does-not-exist",
             )
 
@@ -461,16 +467,19 @@ class TestPromoteHiddenReleaseToSemver:
         self, backend: FramedWidgetsBackend, local_release_files: list[str]
     ) -> tuple[str, list[str]]:
         """Upload the local release to a hidden folder and return (hidden folder, uploaded names)."""
+        hidden_folder = "_pre_release_20261208143005"
+
         uploaded_names = await backend._upload_release_to_hidden_folder(
             widget_id="test",
             local_files=local_release_files,
             release=LOCAL_RELEASE,
+            hidden_folder=hidden_folder,
             bucket_name=BUCKET_NAME,
         )
 
         assert uploaded_names is not None
 
-        return uploaded_names[0].split("/", 1)[0], uploaded_names
+        return hidden_folder, uploaded_names
 
     @pytest.mark.asyncio
     async def test_files_are_moved_from_hidden_folder_to_semver_folder(
