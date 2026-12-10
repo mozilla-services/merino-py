@@ -222,11 +222,11 @@ bucket_name_wrexhamafc = "merino-widgets-wrexhamafc-public-prod"
 # MERINO_WIDGETS__PROVIDERS__FRAMED__BUCKET_NAME_YAHOO_HOROSCOPE
 bucket_name_yahoo_horoscope = "merino-widgets-yahoo-horoscope-public-prod"
 # MERINO_WIDGETS__PROVIDERS__FRAMED__BUCKET_NAME_QUARANTINE_YAHOO_HOROSCOPE
-bucket_name_quarantine_yahoo_horoscope = "merino-widgets-yahoo-horoscope-prod"
+bucket_name_quarantine_yahoo_horoscope = "merino-yahoo-widgets-horoscope-prod"
 # MERINO_WIDGETS__PROVIDERS__FRAMED__BUCKET_NAME_YAHOO_SOLITAIRE
 bucket_name_yahoo_solitaire = "merino-widgets-yahoo-solitaire-public-prod"
 # MERINO_WIDGETS__PROVIDERS__FRAMED__BUCKET_NAME_QUARANTINE_YAHOO_SOLITAIRE
-bucket_name_quarantine_yahoo_solitaire = "merino-widgets-yahoo-solitaire-prod"
+bucket_name_quarantine_yahoo_solitaire = "merino-yahoo-widgets-solitaire-prod"
 # MERINO_WIDGETS__PROVIDERS__FRAMED__CDN_HOSTNAME_KAYAK_TRAVEL
 cdn_hostname_kayak_travel = "prod-widgets-kayak-travel.merino.prod.webservices.mozgcp.net"
 # MERINO_WIDGETS__PROVIDERS__FRAMED__CDN_HOSTNAME_WREXHAMAFC
