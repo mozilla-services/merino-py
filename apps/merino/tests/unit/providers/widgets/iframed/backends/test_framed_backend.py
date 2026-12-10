@@ -18,8 +18,8 @@ from pathlib import Path
 from gcloud.aio.storage import Storage
 from pydantic import HttpUrl
 from pytest import LogCaptureFixture
-from unittest.mock import AsyncMock, MagicMock, patch
 from typing import Any, Generator
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 from merino.providers.widgets.iframed.backends.framed import (
     _ASYNC_TASK_NAME_PREFIX,
@@ -1965,6 +1965,7 @@ class TestUploadReleaseToHiddenFolder:
         """Verify a failed upload returns None and reports to Sentry once."""
         with (
             patch.object(backend, "_upload_release_files", new=AsyncMock(return_value=False)),
+            patch.object(backend, "_delete_remote_folder", new=AsyncMock(return_value=True)),
             patch(
                 "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
             ) as mock_capture_message,
@@ -2141,3 +2142,462 @@ class TestUploadReleaseFile:
         assert len(records) == 1
         assert records[0].__dict__["bucket"] == "some-public-bucket"
         assert records[0].__dict__["error"] == "boom"
+
+
+class TestBuildFileRenameList:
+    """Test the static _build_file_rename_list function."""
+
+    HIDDEN_FOLDER = "_pre_release_20261208143005"
+    RELEASE = "1.2.0"
+
+    def test_maps_hidden_files_to_semver_folder(self) -> None:
+        """Verify each hidden folder file is paired with its semver destination."""
+        remote_files = [
+            f"{self.HIDDEN_FOLDER}/index.html",
+            f"{self.HIDDEN_FOLDER}/images/boop.png",
+            f"{self.HIDDEN_FOLDER}/assets/app-{self.RELEASE}.js",
+        ]
+
+        result = FramedWidgetsBackend._build_file_rename_list(
+            remote_files=remote_files, release=self.RELEASE, hidden_folder=self.HIDDEN_FOLDER
+        )
+
+        assert result == [
+            (remote_files[0], f"{self.RELEASE}/index.html"),
+            (remote_files[1], f"{self.RELEASE}/images/boop.png"),
+            (remote_files[2], f"{self.RELEASE}/assets/app-{self.RELEASE}.js"),
+        ]
+
+    def test_returns_none_if_any_file_is_outside_hidden_folder(self) -> None:
+        """Verify a single file not in the hidden folder fails the whole list."""
+        result = FramedWidgetsBackend._build_file_rename_list(
+            remote_files=[f"{self.HIDDEN_FOLDER}/index.html", "some_other_folder/index.html"],
+            release=self.RELEASE,
+            hidden_folder=self.HIDDEN_FOLDER,
+        )
+
+        assert result is None
+
+    def test_returns_none_for_no_files(self) -> None:
+        """Verify an empty input returns None."""
+        assert (
+            FramedWidgetsBackend._build_file_rename_list(
+                remote_files=[], release=self.RELEASE, hidden_folder=self.HIDDEN_FOLDER
+            )
+            is None
+        )
+
+
+class TestRenameReleaseFile:
+    """Test the _rename_release_file function."""
+
+    ORIGINAL = "_pre_release_20261208143005/images/boop.png"
+    NEW = "1.2.0/images/boop.png"
+
+    @pytest.mark.asyncio
+    async def test_copies_file_and_returns_true(self, backend: FramedWidgetsBackend) -> None:
+        """Verify the file is copied within the bucket with the expected arguments."""
+        gcs_client = MagicMock()
+        gcs_client.copy = AsyncMock()
+
+        with (
+            patch.object(backend, "gcs_client", gcs_client),
+            patch("merino.providers.widgets.iframed.backends.framed._rename_file_timeout", 42),
+        ):
+            result = await backend._rename_release_file(
+                original_file_name=self.ORIGINAL,
+                new_file_name=self.NEW,
+                bucket_name="some-public-bucket",
+            )
+
+        assert result is True
+        gcs_client.copy.assert_awaited_once_with(
+            bucket="some-public-bucket",
+            object_name=self.ORIGINAL,
+            destination_bucket="some-public-bucket",
+            new_name=self.NEW,
+            timeout=42,
+        )
+
+    @pytest.mark.asyncio
+    async def test_returns_false_and_logs_on_error(
+        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
+    ) -> None:
+        """Verify a copy error is logged and False is returned."""
+        caplog.set_level(logging.WARNING)
+
+        gcs_client = MagicMock()
+        gcs_client.copy = AsyncMock(side_effect=RuntimeError("boom"))
+
+        with patch.object(backend, "gcs_client", gcs_client):
+            result = await backend._rename_release_file(
+                original_file_name=self.ORIGINAL,
+                new_file_name=self.NEW,
+                bucket_name="some-public-bucket",
+            )
+
+        assert result is False
+
+        records = [r for r in caplog.records if "Failed to rename" in r.message]
+
+        assert len(records) == 1
+        assert records[0].__dict__["original_file_name"] == self.ORIGINAL
+        assert records[0].__dict__["new_file_name"] == self.NEW
+        assert records[0].__dict__["error"] == "boom"
+
+
+class TestRenameReleaseFiles:
+    """Test the _rename_release_files function."""
+
+    FILES_TO_RENAME = [
+        ("_pre_release_x/index.html", "1.2.0/index.html"),
+        ("_pre_release_x/images/boop.png", "1.2.0/images/boop.png"),
+    ]
+
+    async def _rename_release_files_helper(self, backend: FramedWidgetsBackend) -> bool:
+        """Call _rename_release_files with the shared test inputs."""
+        return await backend._rename_release_files(
+            widget_id="test1",
+            release="1.2.0",
+            files_to_rename=self.FILES_TO_RENAME,
+            bucket_name="public-bucket",
+        )
+
+    @pytest.mark.asyncio
+    async def test_returns_true_when_all_files_rename(self, backend: FramedWidgetsBackend) -> None:
+        """Verify every file is renamed and True is returned."""
+        with patch.object(
+            backend, "_rename_release_file", new=AsyncMock(return_value=True)
+        ) as mock_rename:
+            assert await self._rename_release_files_helper(backend) is True
+
+        assert mock_rename.await_count == len(self.FILES_TO_RENAME)
+        mock_rename.assert_any_await(
+            original_file_name="_pre_release_x/index.html",
+            new_file_name="1.2.0/index.html",
+            bucket_name="public-bucket",
+        )
+
+    @pytest.mark.asyncio
+    async def test_returns_false_when_a_file_fails(self, backend: FramedWidgetsBackend) -> None:
+        """Verify a single failed rename fails the whole release."""
+
+        async def rename(original_file_name: str, new_file_name: str, bucket_name: str) -> bool:
+            return not new_file_name.endswith("boop.png")
+
+        with patch.object(backend, "_rename_release_file", new=rename):
+            assert await self._rename_release_files_helper(backend) is False
+
+    @pytest.mark.asyncio
+    async def test_returns_false_and_logs_when_a_file_raises(
+        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
+    ) -> None:
+        """Verify an exception in a rename task fails the release and logs a warning."""
+        caplog.set_level(logging.WARNING)
+
+        async def rename(original_file_name: str, new_file_name: str, bucket_name: str) -> bool:
+            raise RuntimeError("boom")
+
+        with patch.object(backend, "_rename_release_file", new=rename):
+            assert await self._rename_release_files_helper(backend) is False
+
+        records = [r for r in caplog.records if "failed to be renamed" in r.message]
+
+        assert len(records) == 1
+        assert records[0].__dict__["file"] == "_pre_release_x/index.html"
+        assert records[0].__dict__["exception"] == "boom"
+
+    @pytest.mark.asyncio
+    async def test_returns_false_and_records_metric_on_timeout(
+        self, backend: FramedWidgetsBackend, statsd_mock
+    ) -> None:
+        """Verify a timed out rename fails the release without raising and records a metric."""
+
+        async def rename(original_file_name: str, new_file_name: str, bucket_name: str) -> bool:
+            if new_file_name.endswith("boop.png"):
+                await asyncio.sleep(10)
+
+            return True
+
+        with (
+            patch.object(backend, "_rename_release_file", new=rename),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed._rename_release_timeout", 0.01
+            ),
+        ):
+            assert await self._rename_release_files_helper(backend) is False
+
+        statsd_mock.increment.assert_called_once_with(
+            "providers.widgets.framed.rename.timeout", tags={"widget": "test1"}
+        )
+
+
+class TestPromoteHiddenReleaseToSemver:
+    """Test the _promote_hidden_release_to_semver function."""
+
+    HIDDEN_FOLDER = "_pre_release_20261208143005"
+    RELEASE = "1.2.0"
+    BUCKET = "some-public-bucket"
+    REMOTE_FILES = [f"{HIDDEN_FOLDER}/index.html", f"{HIDDEN_FOLDER}/images/boop.png"]
+
+    async def _promote_proxy(
+        self, backend: FramedWidgetsBackend, remote_files: list[str] | None = None
+    ) -> bool:
+        """Call _promote_hidden_release_to_semver with the shared test inputs."""
+        return await backend._promote_hidden_release_to_semver(
+            widget_id="test1",
+            hidden_folder=self.HIDDEN_FOLDER,
+            remote_files=self.REMOTE_FILES if remote_files is None else remote_files,
+            release=self.RELEASE,
+            bucket_name=self.BUCKET,
+        )
+
+    def _delete_call(self, folder: str):
+        """Build the expected _delete_remote_folder call for the given folder."""
+        return call(widget_id="test1", folder=folder, bucket_name=self.BUCKET)
+
+    @pytest.mark.asyncio
+    async def test_returns_true_and_deletes_hidden_folder_on_success(
+        self, backend: FramedWidgetsBackend
+    ) -> None:
+        """Verify a successful rename returns True and only the hidden folder is deleted."""
+        with (
+            patch.object(
+                backend, "_rename_release_files", new=AsyncMock(return_value=True)
+            ) as mock_rename,
+            patch.object(
+                backend, "_delete_remote_folder", new=AsyncMock(return_value=True)
+            ) as mock_delete,
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            assert await self._promote_proxy(backend) is True
+
+        mock_rename.assert_awaited_once_with(
+            widget_id="test1",
+            release=self.RELEASE,
+            files_to_rename=[
+                (self.REMOTE_FILES[0], f"{self.RELEASE}/index.html"),
+                (self.REMOTE_FILES[1], f"{self.RELEASE}/images/boop.png"),
+            ],
+            bucket_name=self.BUCKET,
+        )
+        assert mock_delete.await_args_list == [self._delete_call(self.HIDDEN_FOLDER)]
+        mock_capture_message.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_returns_false_if_rename_list_fails(self, backend: FramedWidgetsBackend) -> None:
+        """Verify an invalid remote file skips renaming and deleting, and reports to Sentry once."""
+        with (
+            patch.object(backend, "_rename_release_files", new=AsyncMock()) as mock_rename,
+            patch.object(backend, "_delete_remote_folder", new=AsyncMock()) as mock_delete,
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            assert (
+                await self._promote_proxy(backend, remote_files=["some_other_folder/index.html"])
+                is False
+            )
+
+        mock_rename.assert_not_awaited()
+        mock_delete.assert_not_awaited()
+        mock_capture_message.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_rolls_back_release_and_deletes_hidden_folder_on_rename_failure(
+        self, backend: FramedWidgetsBackend
+    ) -> None:
+        """Verify a failed rename deletes the partial release, then the hidden folder."""
+        with (
+            patch.object(backend, "_rename_release_files", new=AsyncMock(return_value=False)),
+            patch.object(
+                backend, "_delete_remote_folder", new=AsyncMock(return_value=True)
+            ) as mock_delete,
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            assert await self._promote_proxy(backend) is False
+
+        assert mock_delete.await_args_list == [
+            self._delete_call(self.RELEASE),
+            self._delete_call(self.HIDDEN_FOLDER),
+        ]
+        mock_capture_message.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_reports_failed_rollback_to_sentry(self, backend: FramedWidgetsBackend) -> None:
+        """Verify a failed rollback sends a second Sentry error, and the hidden folder is still deleted."""
+        with (
+            patch.object(backend, "_rename_release_files", new=AsyncMock(return_value=False)),
+            patch.object(
+                backend, "_delete_remote_folder", new=AsyncMock(return_value=False)
+            ) as mock_delete,
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            ) as mock_capture_message,
+        ):
+            assert await self._promote_proxy(backend) is False
+
+        assert mock_delete.await_count == 2
+        assert mock_capture_message.call_count == 2
+
+
+class TestDeleteFile:
+    """Test the _delete_file function."""
+
+    FILE_NAME = "_pre_release_20261208143005/images/boop.png"
+    BUCKET = "some-public-bucket"
+
+    @pytest.mark.asyncio
+    async def test_deletes_file_and_returns_true(self, backend: FramedWidgetsBackend) -> None:
+        """Verify the file is deleted with the expected arguments and True is returned."""
+        gcs_client = MagicMock()
+        gcs_client.delete = AsyncMock()
+
+        with (
+            patch.object(backend, "gcs_client", gcs_client),
+            patch("merino.providers.widgets.iframed.backends.framed._delete_file_timeout", 42),
+        ):
+            result = await backend._delete_file(file_name=self.FILE_NAME, bucket_name=self.BUCKET)
+
+        assert result is True
+        gcs_client.delete.assert_awaited_once_with(
+            bucket=self.BUCKET, object_name=self.FILE_NAME, timeout=42
+        )
+
+    @pytest.mark.asyncio
+    async def test_returns_false_and_logs_on_error(
+        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
+    ) -> None:
+        """Verify a delete error is logged and False is returned."""
+        caplog.set_level(logging.WARNING)
+
+        gcs_client = MagicMock()
+        gcs_client.delete = AsyncMock(side_effect=RuntimeError("boom"))
+
+        with patch.object(backend, "gcs_client", gcs_client):
+            result = await backend._delete_file(file_name=self.FILE_NAME, bucket_name=self.BUCKET)
+
+        assert result is False
+
+        records = [r for r in caplog.records if "Failed to delete" in r.message]
+
+        assert len(records) == 1
+        assert records[0].__dict__["file_name"] == self.FILE_NAME
+        assert records[0].__dict__["bucket"] == self.BUCKET
+        assert records[0].__dict__["error"] == "boom"
+
+
+class TestDeleteRemoteFolder:
+    """Test the _delete_remote_folder function."""
+
+    FOLDER = "_pre_release_20261208143005"
+    BUCKET = "some-public-bucket"
+    FILE_NAMES = [f"{FOLDER}/index.html", f"{FOLDER}/images/boop.png"]
+
+    async def _delete_remote_folder_proxy(self, backend: FramedWidgetsBackend) -> bool:
+        """Call _delete_remote_folder with the shared test inputs."""
+        return await backend._delete_remote_folder(
+            widget_id="test1", folder=self.FOLDER, bucket_name=self.BUCKET
+        )
+
+    def _patch_listing(self, backend: FramedWidgetsBackend, **kwargs: Any) -> Any:
+        """Patch _get_release_files_from_bucket with the given AsyncMock kwargs."""
+        return patch.object(backend, "_get_release_files_from_bucket", new=AsyncMock(**kwargs))
+
+    @pytest.mark.asyncio
+    async def test_deletes_all_files_and_returns_true(self, backend: FramedWidgetsBackend) -> None:
+        """Verify every listed file is deleted and True is returned."""
+        with (
+            self._patch_listing(backend, return_value=self.FILE_NAMES) as mock_listing,
+            patch.object(
+                backend, "_delete_file", new=AsyncMock(return_value=True)
+            ) as mock_delete_file,
+        ):
+            assert await self._delete_remote_folder_proxy(backend) is True
+
+        mock_listing.assert_awaited_once_with(semver=self.FOLDER, bucket_name=self.BUCKET)
+
+        # make sure each file was passed to the _delete_file function
+        assert sorted(c.kwargs["file_name"] for c in mock_delete_file.await_args_list) == sorted(
+            self.FILE_NAMES
+        )
+
+    @pytest.mark.asyncio
+    async def test_returns_true_for_empty_folder(self, backend: FramedWidgetsBackend) -> None:
+        """Verify an empty folder deletes nothing and returns True."""
+        with (
+            self._patch_listing(backend, return_value=[]),
+            patch.object(backend, "_delete_file", new=AsyncMock()) as mock_delete_file,
+        ):
+            assert await self._delete_remote_folder_proxy(backend) is True
+
+        mock_delete_file.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_returns_false_when_a_file_fails(self, backend: FramedWidgetsBackend) -> None:
+        """Verify a single failed delete returns False."""
+
+        async def delete_file(file_name: str, bucket_name: str) -> bool:
+            return not file_name.endswith("boop.png")
+
+        with (
+            self._patch_listing(backend, return_value=self.FILE_NAMES),
+            patch.object(backend, "_delete_file", new=delete_file),
+        ):
+            assert await self._delete_remote_folder_proxy(backend) is False
+
+    @pytest.mark.asyncio
+    async def test_returns_false_when_a_file_raises(self, backend: FramedWidgetsBackend) -> None:
+        """Verify an exception in a delete task returns False instead of raising."""
+
+        async def delete_file(file_name: str, bucket_name: str) -> bool:
+            raise RuntimeError("boom")
+
+        with (
+            self._patch_listing(backend, return_value=self.FILE_NAMES),
+            patch.object(backend, "_delete_file", new=delete_file),
+        ):
+            assert await self._delete_remote_folder_proxy(backend) is False
+
+    @pytest.mark.asyncio
+    async def test_returns_false_and_logs_when_listing_fails(
+        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
+    ) -> None:
+        """Verify a listing error skips deletion, logs a warning, and returns False."""
+        caplog.set_level(logging.WARNING)
+
+        with (
+            self._patch_listing(backend, side_effect=RuntimeError("boom")),
+            patch.object(backend, "_delete_file", new=AsyncMock()) as mock_delete_file,
+        ):
+            assert await self._delete_remote_folder_proxy(backend) is False
+
+        mock_delete_file.assert_not_awaited()
+
+        records = [r for r in caplog.records if "Failed to list files" in r.message]
+
+        assert len(records) == 1
+        assert records[0].__dict__["folder"] == self.FOLDER
+        assert records[0].__dict__["error"] == "boom"
+
+    @pytest.mark.asyncio
+    async def test_returns_false_on_timeout(self, backend: FramedWidgetsBackend) -> None:
+        """Verify a timed out delete returns False instead of raising."""
+
+        # ack! time-based tests!
+        async def delete_file(file_name: str, bucket_name: str) -> bool:
+            if file_name.endswith("boop.png"):
+                await asyncio.sleep(10)
+
+            return True
+
+        with (
+            self._patch_listing(backend, return_value=self.FILE_NAMES),
+            patch.object(backend, "_delete_file", new=delete_file),
+            patch("merino.providers.widgets.iframed.backends.framed._delete_folder_timeout", 0.01),
+        ):
+            assert await self._delete_remote_folder_proxy(backend) is False

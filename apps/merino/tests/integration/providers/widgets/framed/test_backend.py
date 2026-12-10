@@ -4,6 +4,7 @@
 
 """Integration tests for the Framed Widgets backend."""
 
+import logging
 import pytest
 import os
 
@@ -13,8 +14,9 @@ from pydantic import HttpUrl
 from aiohttp import ClientResponseError
 from gcloud.aio.storage import Storage
 from google.cloud.storage import Bucket, Client
-from unittest.mock import AsyncMock, MagicMock, patch
+from pytest import LogCaptureFixture
 from typing import Generator
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from merino.providers.widgets.iframed.backends.framed import FramedWidgetsBackend
 from merino.providers.widgets.iframed.backends.protocol import (
@@ -445,4 +447,207 @@ class TestUploadReleaseToHiddenFolder:
             )
 
         assert result is None
-        mock_capture_message.assert_called_once()
+
+        assert [c.args[0] for c in mock_capture_message.call_args_list] == [
+            "Failed to upload the widget release",
+            "Failed to delete partial widget upload",
+        ]
+
+
+class TestPromoteHiddenReleaseToSemver:
+    """Integration tests for the upload then promote flow."""
+
+    async def _upload_proxy(
+        self, backend: FramedWidgetsBackend, local_release_files: list[str]
+    ) -> tuple[str, list[str]]:
+        """Upload the local release to a hidden folder and return (hidden folder, uploaded names)."""
+        uploaded_names = await backend._upload_release_to_hidden_folder(
+            widget_id="test",
+            local_files=local_release_files,
+            release=LOCAL_RELEASE,
+            bucket_name=BUCKET_NAME,
+        )
+
+        assert uploaded_names is not None
+
+        return uploaded_names[0].split("/", 1)[0], uploaded_names
+
+    @pytest.mark.asyncio
+    async def test_files_are_moved_from_hidden_folder_to_semver_folder(
+        self, backend: FramedWidgetsBackend, framed_bucket: Bucket, local_release_files: list[str]
+    ) -> None:
+        """Verify every file lands in the semver folder with its contents, and the hidden folder is emptied."""
+        hidden_folder, uploaded_names = await self._upload_proxy(backend, local_release_files)
+
+        assert await backend._promote_hidden_release_to_semver(
+            widget_id="test",
+            hidden_folder=hidden_folder,
+            remote_files=uploaded_names,
+            release=LOCAL_RELEASE,
+            bucket_name=BUCKET_NAME,
+        )
+
+        promoted = {
+            blob.name: blob.download_as_text()
+            for blob in framed_bucket.list_blobs(prefix=f"{LOCAL_RELEASE}/")
+        }
+
+        assert promoted == {
+            f"{LOCAL_RELEASE}/{name}": contents for name, contents in LOCAL_RELEASE_FILES.items()
+        }
+        assert list(framed_bucket.list_blobs(prefix=f"{hidden_folder}/")) == []
+
+    @pytest.mark.asyncio
+    async def test_failed_rename_rolls_back_release(
+        self, backend: FramedWidgetsBackend, framed_bucket: Bucket, local_release_files: list[str]
+    ) -> None:
+        """Verify a failed rename removes the partial semver folder and the hidden folder."""
+        hidden_folder, uploaded_names = await self._upload_proxy(backend, local_release_files)
+
+        with patch(
+            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+        ) as mock_capture_message:
+            result = await backend._promote_hidden_release_to_semver(
+                widget_id="test",
+                hidden_folder=hidden_folder,
+                # the missing file makes its copy fail; the real files still copy successfully
+                remote_files=[*uploaded_names, f"{hidden_folder}/does-not-exist.js"],
+                release=LOCAL_RELEASE,
+                bucket_name=BUCKET_NAME,
+            )
+
+        assert result is False
+        assert list(framed_bucket.list_blobs(prefix=f"{LOCAL_RELEASE}/")) == []
+        assert list(framed_bucket.list_blobs(prefix=f"{hidden_folder}/")) == []
+
+        # rollback succeeded, so only the rename failure is reported
+        assert [c.args[0] for c in mock_capture_message.call_args_list] == [
+            "Failed to rename the widget release"
+        ]
+
+
+class TestDeleteRemoteFolder:
+    """Integration tests for _delete_remote_folder."""
+
+    TARGET = "2.0.0"
+    # names that share the target's prefix - all of these must survive
+    SIBLINGS = ["2.0.0-beta.1", "2.0.01", "2.0.0_old"]
+
+    def _seed(self, framed_bucket: Bucket) -> None:
+        """Add the target folder (with nested files) and its look-alike siblings to the bucket."""
+        for name in ["index.html", "images/boop.png"]:
+            framed_bucket.blob(f"{self.TARGET}/{name}").upload_from_string("...")
+
+        for sibling in self.SIBLINGS:
+            framed_bucket.blob(f"{sibling}/index.html").upload_from_string("...")
+
+    @pytest.mark.asyncio
+    async def test_deletes_only_the_target_folder(
+        self, backend: FramedWidgetsBackend, framed_bucket: Bucket
+    ) -> None:
+        """Verify the target folder is emptied and folders sharing its prefix are untouched."""
+        self._seed(framed_bucket)
+
+        assert await backend._delete_remote_folder(
+            widget_id="test", folder=self.TARGET, bucket_name=BUCKET_NAME
+        )
+
+        assert list(framed_bucket.list_blobs(prefix=f"{self.TARGET}/")) == []
+
+        for sibling in self.SIBLINGS:
+            assert framed_bucket.get_blob(f"{sibling}/index.html") is not None
+
+    @pytest.mark.asyncio
+    async def test_leaves_existing_releases_untouched(
+        self, backend: FramedWidgetsBackend, framed_bucket: Bucket
+    ) -> None:
+        """Verify the fixture's releases and root files survive deleting another folder."""
+        self._seed(framed_bucket)
+
+        assert await backend._delete_remote_folder(
+            widget_id="test", folder=self.TARGET, bucket_name=BUCKET_NAME
+        )
+
+        for release in RELEASES:
+            assert framed_bucket.get_blob(f"{release}/index.html") is not None
+
+        for file, _ in FILES_TO_IGNORE:
+            assert framed_bucket.get_blob(file) is not None
+
+    @pytest.mark.asyncio
+    async def test_deletes_deeply_nested_files(
+        self, backend: FramedWidgetsBackend, framed_bucket: Bucket
+    ) -> None:
+        """Verify files at every nesting level under the folder are deleted."""
+        nested = [
+            f"{self.TARGET}/index.html",
+            f"{self.TARGET}/images/boop.png",
+            f"{self.TARGET}/assets/js/vendor/app.js",
+        ]
+
+        for name in nested:
+            framed_bucket.blob(name).upload_from_string("...")
+
+        assert await backend._delete_remote_folder(
+            widget_id="test", folder=self.TARGET, bucket_name=BUCKET_NAME
+        )
+
+        for name in nested:
+            assert framed_bucket.get_blob(name) is None
+
+    @pytest.mark.asyncio
+    async def test_returns_true_for_folder_that_does_not_exist(
+        self, backend: FramedWidgetsBackend
+    ) -> None:
+        """Verify deleting a folder with no files succeeds without error."""
+        assert await backend._delete_remote_folder(
+            widget_id="test", folder="_pre_release_does_not_exist", bucket_name=BUCKET_NAME
+        )
+
+    @pytest.mark.asyncio
+    async def test_returns_false_when_bucket_missing(
+        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
+    ) -> None:
+        """Verify a real listing failure returns False and logs a warning instead of raising."""
+        caplog.set_level(logging.WARNING)
+
+        assert not await backend._delete_remote_folder(
+            widget_id="test", folder=self.TARGET, bucket_name="bucket-does-not-exist"
+        )
+
+        assert any("Failed to list files" in r.message for r in caplog.records)
+
+
+class TestRenameReleaseFile:
+    """Integration tests for _rename_release_file."""
+
+    ORIGINAL = "_pre_release_20261208143005/images/boop.png"
+    NEW = "2.0.0/images/boop.png"
+
+    @pytest.mark.asyncio
+    async def test_copies_contents_and_content_type(
+        self, backend: FramedWidgetsBackend, framed_bucket: Bucket
+    ) -> None:
+        """Verify the destination has the same contents and content type as the source."""
+        framed_bucket.blob(self.ORIGINAL).upload_from_string(b"png", content_type="image/png")
+
+        assert await backend._rename_release_file(
+            original_file_name=self.ORIGINAL,
+            new_file_name=self.NEW,
+            bucket_name=BUCKET_NAME,
+        )
+
+        blob = framed_bucket.get_blob(self.NEW)
+
+        assert blob is not None
+        assert blob.download_as_bytes() == b"png"
+        assert blob.content_type == "image/png"
+
+    @pytest.mark.asyncio
+    async def test_returns_false_when_source_missing(self, backend: FramedWidgetsBackend) -> None:
+        """Verify a copy from a file that doesn't exist returns False instead of raising."""
+        assert not await backend._rename_release_file(
+            original_file_name="_pre_release_x/does-not-exist.js",
+            new_file_name="2.0.0/does-not-exist.js",
+            bucket_name=BUCKET_NAME,
+        )

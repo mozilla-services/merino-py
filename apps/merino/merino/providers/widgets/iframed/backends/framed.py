@@ -29,9 +29,13 @@ from merino.utils import task_runner
 
 logger = logging.getLogger(__name__)
 
+_delete_file_timeout = settings.widgets.providers.framed.delete_file_timeout
+_delete_folder_timeout = settings.widgets.providers.framed.delete_folder_timeout
 _download_file_timeout = settings.widgets.providers.framed.download_file_timeout
 _download_release_timeout = settings.widgets.providers.framed.download_release_timeout
 _fetch_widgets_timeout = settings.widgets.providers.framed.fetch_widgets_timeout
+_rename_file_timeout = settings.widgets.providers.framed.rename_file_timeout
+_rename_release_timeout = settings.widgets.providers.framed.rename_release_timeout
 _upload_file_timeout = settings.widgets.providers.framed.upload_file_timeout
 _upload_release_timeout = settings.widgets.providers.framed.upload_release_timeout
 _wiz_client_id = settings.widgets.providers.framed.wiz_client_id
@@ -145,6 +149,19 @@ class FramedWidgetsBackend:
 
             self.metrics_client.increment(
                 "providers.widgets.framed.upload.timeout", tags={"widget": widget_id}
+            )
+
+    def rename_file_metrics_timeout_handler(self, tasks: list[asyncio.Task]) -> None:
+        """Timeout handler to record metrics for timed out file rename."""
+        for task in tasks:
+            widget_id = (
+                task.get_name()
+                .removeprefix(_ASYNC_TASK_NAME_PREFIX)
+                .split(_ASYNC_TASK_NAME_SUFFIX, 1)[0]
+            )
+
+            self.metrics_client.increment(
+                "providers.widgets.framed.rename.timeout", tags={"widget": widget_id}
             )
 
     async def _build_widget_response(self, widget: FramedWidgetGCS) -> FramedWidgetResponse | None:
@@ -509,8 +526,21 @@ class FramedWidgetsBackend:
                 ),
             )
 
-            # TODO: clean up hidden folder files that may have landed in GCS
-            # https://mozilla-hub.atlassian.net/browse/HNT-4414
+            if not await self._delete_remote_folder(
+                widget_id=widget_id, folder=hidden_folder, bucket_name=bucket_name
+            ):
+                sentry_sdk.capture_message(
+                    "Failed to delete partial widget upload",
+                    level="error",
+                    scope=lambda scope: scope.set_context(
+                        "release upload failure",
+                        {
+                            "widget_id": widget_id,
+                            "release": release,
+                            "hidden_folder": hidden_folder,
+                        },
+                    ),
+                )
 
             return None
 
@@ -593,6 +623,219 @@ class FramedWidgetsBackend:
             return False
 
         return True
+
+    async def _promote_hidden_release_to_semver(
+        self,
+        widget_id: str,
+        hidden_folder: str,
+        remote_files: list[str],
+        release: str,
+        bucket_name: str,
+    ) -> bool:
+        """Rename an uploaded release from a 'hidden' folder to a semver folder so it's picked up by the API response. Any failed file rename fails
+        the process and sends a Sentry error. Returns True on success, False on failure.
+        """
+        # build the tuple of files to rename - (remote file path, destination file name)
+        files_to_rename = FramedWidgetsBackend._build_file_rename_list(
+            remote_files=remote_files, release=release, hidden_folder=hidden_folder
+        )
+
+        # if we couldn't create the list, exit
+        if files_to_rename is None:
+            sentry_sdk.capture_message(
+                "Failed to create a list of files to rename",
+                level="error",
+                scope=lambda scope: scope.set_context(
+                    "file rename list failure",
+                    {"widget_id": widget_id, "release": release, "hidden_folder": hidden_folder},
+                ),
+            )
+
+            return False
+
+        # try to rename all the files
+        rename_success = await self._rename_release_files(
+            widget_id=widget_id,
+            release=release,
+            files_to_rename=files_to_rename,
+            bucket_name=bucket_name,
+        )
+
+        # if the rename failed, log to sentry and delete the partial release folder
+        if not rename_success:
+            sentry_sdk.capture_message(
+                "Failed to rename the widget release",
+                level="error",
+                scope=lambda scope: scope.set_context(
+                    "rename release failure",
+                    {"widget_id": widget_id, "release": release, "hidden_folder": hidden_folder},
+                ),
+            )
+
+            # if the rename failed, delete all files that may have been successfully renamed
+            if not await self._delete_remote_folder(
+                widget_id=widget_id, folder=release, bucket_name=bucket_name
+            ):
+                sentry_sdk.capture_message(
+                    "Failed to delete the partial widget release folder",
+                    level="error",
+                    scope=lambda scope: scope.set_context(
+                        "delete folder failure",
+                        {"widget_id": widget_id, "release": release},
+                    ),
+                )
+
+        # also attempt to delete the related hidden folder, as it now serves no purpose.
+        # we don't need to alert on this - if it remains in the bucket it causes no harm.
+        await self._delete_remote_folder(
+            widget_id=widget_id, folder=hidden_folder, bucket_name=bucket_name
+        )
+
+        return rename_success
+
+    async def _rename_release_files(
+        self,
+        widget_id: str,
+        release: str,
+        files_to_rename: list[tuple[str, str]],
+        bucket_name: str,
+    ) -> bool:
+        """Promote a release uploaded to a hidden folder by renaming files to match the actual release."""
+        wrapped_tasks = [
+            asyncio.create_task(
+                self._rename_release_file(
+                    original_file_name=original_file_name,
+                    new_file_name=new_file_name,
+                    bucket_name=bucket_name,
+                ),
+                name=f"{_ASYNC_TASK_NAME_PREFIX}{widget_id}{_ASYNC_TASK_NAME_SUFFIX}{new_file_name}",
+            )
+            for original_file_name, new_file_name in files_to_rename
+        ]
+
+        await task_runner.gather(
+            wrapped_tasks,
+            timeout=_rename_release_timeout,
+            timeout_cb=self.rename_file_metrics_timeout_handler,
+        )
+
+        # each file has a sibling task, so we can group these into tuples
+        for file_paths, task in zip(files_to_rename, wrapped_tasks):
+            if not task.done() or task.cancelled() or task.exception() is not None:
+                # if any file in the list fails to rename, the process as a whole should exit, so we return False
+                logger.warning(
+                    "Framed widget release file failed to be renamed",
+                    extra={
+                        "widget_id": widget_id,
+                        "release": release,
+                        "file": file_paths[0],
+                        "exception": str(task.exception())
+                        if task.done() and not task.cancelled()
+                        else None,
+                    },
+                )
+
+                return False
+
+            # task.result() is the result of _rename_release_file - True or False
+            # if False, the entire rename fails - exit early
+            if not task.result():
+                return False
+
+        return True
+
+    async def _rename_release_file(
+        self, original_file_name: str, new_file_name: str, bucket_name: str
+    ) -> bool:
+        """Rename a file in GCS."""
+        try:
+            # unfortunately, the gcs_client library doesn't support GCS' native `move` function,
+            # so we need to copy - not the worst (but requires a later 'delete' process)
+            await self.gcs_client.copy(
+                bucket=bucket_name,
+                object_name=original_file_name,
+                destination_bucket=bucket_name,
+                new_name=new_file_name,
+                timeout=_rename_file_timeout,
+            )
+        except Exception as e:
+            logger.warning(
+                "Failed to rename framed widget file",
+                extra={
+                    "original_file_name": original_file_name,
+                    "new_file_name": new_file_name,
+                    "bucket": bucket_name,
+                    "error": str(e),
+                },
+            )
+
+            return False
+
+        return True
+
+    async def _delete_remote_folder(self, widget_id: str, folder: str, bucket_name: str) -> bool:
+        """Delete every file in a GCS folder. Returns True on success, False on failure. Used to clean up failed upload and/or rename."""
+        try:
+            file_names = await self._get_release_files_from_bucket(
+                semver=folder, bucket_name=bucket_name
+            )
+        except Exception as e:
+            logger.warning(
+                "Failed to list files when trying to delete a remote folder",
+                extra={"widget_id": widget_id, "folder": folder, "error": str(e)},
+            )
+            return False
+
+        wrapped_tasks = [
+            asyncio.create_task(
+                self._delete_file(file_name=file_name, bucket_name=bucket_name),
+                name=f"{_ASYNC_TASK_NAME_PREFIX}{widget_id}{_ASYNC_TASK_NAME_SUFFIX}{file_name}",
+            )
+            for file_name in file_names
+        ]
+
+        await task_runner.gather(wrapped_tasks, timeout=_delete_folder_timeout)
+
+        return all(
+            task.done() and not task.cancelled() and task.exception() is None and task.result()
+            for task in wrapped_tasks
+        )
+
+    async def _delete_file(self, file_name: str, bucket_name: str) -> bool:
+        """Delete a single file from GCS. Returns True on success, False on failure."""
+        try:
+            await self.gcs_client.delete(
+                bucket=bucket_name, object_name=file_name, timeout=_delete_file_timeout
+            )
+        except Exception as e:
+            logger.warning(
+                "Failed to delete framed widget file",
+                extra={"file_name": file_name, "bucket": bucket_name, "error": str(e)},
+            )
+
+            return False
+
+        return True
+
+    @staticmethod
+    def _build_file_rename_list(
+        remote_files: list[str], release: str, hidden_folder: str
+    ) -> list[tuple[str, str]] | None:
+        """Build a tuple of files to rename - (remote file path, destination file path). Returns None on failure."""
+        files_to_rename: list[tuple[str, str]] = []
+
+        # build a list of tuples (remote file path, destination path)
+        for remote_file_path in remote_files:
+            # replace the hidden_folder text with the release text, e.g. "_pre_release2026" > "1.2.0"
+            destination_file_path = remote_file_path.replace(hidden_folder, release, count=1)
+
+            # if for some reason the text replacement fails, return None
+            if destination_file_path == remote_file_path:
+                return None
+
+            files_to_rename.append((remote_file_path, destination_file_path))
+
+        return files_to_rename if len(files_to_rename) else None
 
     @staticmethod
     def _build_file_upload_list(

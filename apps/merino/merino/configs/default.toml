@@ -1537,6 +1537,22 @@ upload_file_timeout = 60 # 1 minute
 # The amount of time to wait for all release files to be uploaded to GCS.
 upload_release_timeout = 600 # 10 minutes
 
+# MERINO_WIDGETS__PROVIDERS__FRAMED__RENAME_FILE_TIMEOUT
+# The amount of time to wait for an individual file to be renamed in GCS.
+rename_file_timeout = 30 # 30 seconds
+
+# MERINO_WIDGETS__PROVIDERS__FRAMED__RENAME_RELEASE_TIMEOUT
+# The amount of time to wait for all release files to be renamed in GCS.
+rename_release_timeout = 300 # 5 minutes
+
+# MERINO_WIDGETS__PROVIDERS__FRAMED__DELETE_FILE_TIMEOUT
+# The amount of time to wait for an individual file to be deleted from GCS.
+delete_file_timeout = 10 # 10 seconds
+
+# MERINO_WIDGETS__PROVIDERS__FRAMED__DELETE_FOLDER_TIMEOUT
+# The amount of time to wait for all files in a folder to be deleted from  GCS.
+delete_folder_timeout = 120 # 2 minutes
+
 # MERINO_WIDGETS__PROVIDERS__FRAMED__WIZ_SCAN_TIMEOUT
 # The amount of time to wait for a Wiz scan of a downloaded release to complete.
 wiz_scan_timeout = 300 # 5 minutes
