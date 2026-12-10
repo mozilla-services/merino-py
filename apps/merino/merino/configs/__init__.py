@@ -196,6 +196,20 @@ _validators = [
     Validator("providers.sports.max_suggestions", is_type_of=int, gte=1, required=True),
     Validator("providers.sports.event_ttl_weeks", is_type_of=int, gte=1, required=False),
     Validator("providers.sports.intent_words", is_type_of=list),
+    Validator("providers.sports_v2.enabled", is_type_of=bool),
+    Validator("providers.sports_v2.leagues", is_type_of=list),
+    Validator("providers.sports_v2.intent_words", is_type_of=list),
+    Validator("providers.sports_v2.query_timeout_sec", is_type_of=float, gt=0),
+    Validator("providers.sports_v2.circuit_breaker_failure_threshold", is_type_of=int, gte=1),
+    Validator("providers.sports_v2.circuit_breaker_recover_timeout_sec", is_type_of=int, gte=1),
+    Validator("providers.sports_v2.ingester.loop_interval_sec", is_type_of=int, gte=1),
+    Validator(
+        "providers.sports_v2.ingester.teams_and_seasons_interval_sec", is_type_of=int, gte=1
+    ),
+    Validator("providers.sports_v2.ingester.schedules_interval_sec", is_type_of=int, gte=1),
+    Validator("providers.sports_v2.ingester.live_scores_interval_sec", is_type_of=int, gte=1),
+    Validator("providers.sports_v2.es.url", is_type_of=str),
+    Validator("providers.sports_v2.es.write_api_key", is_type_of=str),
     # TODO: Break these out into a generic "elastic search" set?
     Validator("providers.sports.es.dsn", is_type_of=str, required=True),
     Validator("providers.sports.es.api_key", is_type_of=str, required=True),

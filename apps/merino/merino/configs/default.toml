@@ -620,6 +620,75 @@ retry_factor_sec=0.5
 # base_url.nfl="https://api.sportsdata.io/v3/nfl/scores/json"
 # base_url.ucl="https://api.sportsdata.io/v4/soccer/scores/json"
 
+[default.providers.sports_v2]
+# Settings for the sports provider and its ingester (`sports_v2`). They replace the
+# `providers.sports` settings above once the old provider is removed.
+
+# MERINO_PROVIDERS__SPORTS_V2__ENABLED
+# Load the sports_v2 provider instead of the current one. Turning this off switches
+# back to the current provider.
+enabled = false
+
+# MERINO_PROVIDERS__SPORTS_V2__LEAGUES
+# Leagues the ingester fetches and the provider serves, by league key.
+leagues = ["nfl", "nba", "nhl", "mlb", "ucl"]
+
+# MERINO_PROVIDERS__SPORTS_V2__INTENT_WORDS
+# A query must contain one of these words for the provider to handle it.
+intent_words = [
+    "vs",
+    "game",
+    "match",
+    "fixtures",
+    "schedule",
+    "play",
+    "upcoming",
+    "score",
+    "result",
+    "final",
+    "live",
+    "today",
+    "v",
+]
+
+# MERINO_PROVIDERS__SPORTS_V2__QUERY_TIMEOUT_SEC
+# How long the provider waits for a search before returning no suggestion.
+query_timeout_sec = 0.3
+
+# MERINO_PROVIDERS__SPORTS_V2__CIRCUIT_BREAKER_FAILURE_THRESHOLD
+# The circuit breaker will open when the failure is over this threshold.
+circuit_breaker_failure_threshold = 10
+
+# MERINO_PROVIDERS__SPORTS_V2__CIRCUIT_BREAKER_RECOVER_TIMEOUT_SEC
+# The circuit breaker will stay open for this period of time until the next recovery attempt.
+circuit_breaker_recover_timeout_sec = 30
+
+[default.providers.sports_v2.ingester]
+# MERINO_PROVIDERS__SPORTS_V2__INGESTER__LOOP_INTERVAL_SEC
+# How often the ingester wakes up to run any refresh that is due.
+loop_interval_sec = 10
+
+# MERINO_PROVIDERS__SPORTS_V2__INGESTER__TEAMS_AND_SEASONS_INTERVAL_SEC
+# How often each league's teams and current season are refreshed (6 hours).
+teams_and_seasons_interval_sec = 21600
+
+# MERINO_PROVIDERS__SPORTS_V2__INGESTER__SCHEDULES_INTERVAL_SEC
+# How often each league's schedule is refreshed (5 minutes).
+schedules_interval_sec = 300
+
+# MERINO_PROVIDERS__SPORTS_V2__INGESTER__LIVE_SCORES_INTERVAL_SEC
+# How often scores are refreshed for leagues with games live or just finished.
+live_scores_interval_sec = 10
+
+[default.providers.sports_v2.es]
+# MERINO_PROVIDERS__SPORTS_V2__ES__URL
+# The Elasticsearch cluster the ingester writes to (the us-west1 leader).
+url = ""
+
+# MERINO_PROVIDERS__SPORTS_V2__ES__WRITE_API_KEY
+# Elasticsearch API key the ingester writes with. Only set for the ingester's pod.
+write_api_key = ""
+
 [default.manifest]
 # MERINO_PROVIDERS__MANIFEST__CRON_INTERVAL_SEC
 # The interval of the ManifestFilemanager cron job (in seconds)

@@ -1,0 +1,31 @@
+"""Suggest provider for sports.
+
+This is a placeholder that returns no suggestions until the search and response work lands.
+"""
+
+from merino.providers.suggest.base import BaseProvider, BaseSuggestion, SuggestionRequest
+
+
+class Provider(BaseProvider):
+    """Suggestion provider for sports.
+
+    Handles queries that contain an intent word (e.g. "oilers game") and returns
+    relevant game info.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        enabled_by_default: bool,
+        query_timeout_sec: float,
+    ) -> None:
+        self._name = name
+        self._enabled_by_default = enabled_by_default
+        self._query_timeout_sec = query_timeout_sec
+
+    async def initialize(self) -> None:
+        """Start the provider. Nothing to set up yet."""
+
+    async def query(self, srequest: SuggestionRequest) -> list[BaseSuggestion]:
+        """Return no suggestions until the search and response work lands."""
+        return []
