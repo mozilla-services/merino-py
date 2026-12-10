@@ -1858,9 +1858,13 @@
                 "$ref": "#/components/schemas/SportEventDetails"
               },
               {
+                "$ref": "#/components/schemas/SportsResponse"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Sports"
           },
           "flightaware": {
             "anyOf": [
@@ -2193,6 +2197,66 @@
         ],
         "title": "FramedWidgetsApiResponse",
         "description": "Model for the full API response."
+      },
+      "GameResponse": {
+        "properties": {
+          "sport": {
+            "type": "string",
+            "title": "Sport",
+            "description": "League name, e.g. 'NHL'."
+          },
+          "sport_category": {
+            "$ref": "#/components/schemas/merino__providers__suggest__sports_v2__backends__protocol__SportCategory",
+            "description": "General type of sport."
+          },
+          "query": {
+            "type": "string",
+            "title": "Query",
+            "description": "Search query used when the game is clicked."
+          },
+          "date": {
+            "type": "string",
+            "title": "Date",
+            "description": "Kickoff time, as an ISO 8601 UTC timestamp."
+          },
+          "home_team": {
+            "$ref": "#/components/schemas/TeamResponse",
+            "description": "Home team."
+          },
+          "away_team": {
+            "$ref": "#/components/schemas/TeamResponse",
+            "description": "Away team."
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "Game status in readable form, e.g. 'Final - Over Time'."
+          },
+          "status_type": {
+            "type": "string",
+            "title": "Status Type",
+            "description": "Status group: 'past', 'live', 'scheduled' or 'unknown'."
+          },
+          "touched": {
+            "type": "string",
+            "title": "Touched",
+            "description": "When the game was last updated, as an ISO 8601 timestamp."
+          }
+        },
+        "type": "object",
+        "required": [
+          "sport",
+          "sport_category",
+          "query",
+          "date",
+          "home_team",
+          "away_team",
+          "status",
+          "status_type",
+          "touched"
+        ],
+        "title": "GameResponse",
+        "description": "One game in the suggest response."
       },
       "GeolocationDetails": {
         "properties": {
@@ -3389,21 +3453,6 @@
         "title": "SectionConfiguration",
         "description": "Configuration settings for a Section"
       },
-      "SportCategory": {
-        "type": "string",
-        "enum": [
-          "baseball",
-          "basketball",
-          "hockey",
-          "soccer",
-          "football",
-          "golf",
-          "racing",
-          "misc"
-        ],
-        "title": "SportCategory",
-        "description": "Enum for sports category values."
-      },
       "SportEventDetail": {
         "properties": {
           "sport": {
@@ -3411,7 +3460,7 @@
             "title": "Sport"
           },
           "sport_category": {
-            "$ref": "#/components/schemas/SportCategory"
+            "$ref": "#/components/schemas/merino__providers__suggest__sports__backends__sportsdata__common__SportCategory"
           },
           "query": {
             "type": "string",
@@ -3524,6 +3573,24 @@
         ],
         "title": "SportTeamDetail",
         "description": "Data about the specific Sport team."
+      },
+      "SportsResponse": {
+        "properties": {
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/GameResponse"
+            },
+            "type": "array",
+            "title": "Values",
+            "description": "Games to show"
+          }
+        },
+        "type": "object",
+        "required": [
+          "values"
+        ],
+        "title": "SportsResponse",
+        "description": "The games returned for a sports query"
       },
       "Standing": {
         "properties": {
@@ -3683,6 +3750,64 @@
         ],
         "title": "Team",
         "description": "A team taking part in a match or listed in the standings."
+      },
+      "TeamResponse": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "Short code from SportsDataIO, e.g. 'SF'."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Full name of the team."
+          },
+          "colors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Colors",
+            "description": "Hex colors, primary first."
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score",
+            "description": "Team's score. Null before kickoff."
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2083,
+                "minLength": 1,
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon",
+            "description": "Team logo URL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "colors",
+          "score"
+        ],
+        "title": "TeamResponse",
+        "description": "The home or away team in a game, in the suggest response."
       },
       "Temperature": {
         "properties": {
@@ -4152,6 +4277,36 @@
         ],
         "title": "YelpDetails",
         "description": "Yelp specific fields."
+      },
+      "merino__providers__suggest__sports__backends__sportsdata__common__SportCategory": {
+        "type": "string",
+        "enum": [
+          "baseball",
+          "basketball",
+          "hockey",
+          "soccer",
+          "football",
+          "golf",
+          "racing",
+          "misc"
+        ],
+        "title": "SportCategory",
+        "description": "Enum for sports category values."
+      },
+      "merino__providers__suggest__sports_v2__backends__protocol__SportCategory": {
+        "type": "string",
+        "enum": [
+          "baseball",
+          "basketball",
+          "hockey",
+          "soccer",
+          "football",
+          "golf",
+          "racing",
+          "misc"
+        ],
+        "title": "SportCategory",
+        "description": "General type of sport"
       }
     }
   },
