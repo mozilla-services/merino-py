@@ -208,9 +208,15 @@ class MarsBackend:
         for country, segment, idx_id, task in tasks:
             if (error := task.exception()) is not None:
                 errors.append(error)
+                cause = error.__cause__
+                status_code = (
+                    cause.response.status_code
+                    if isinstance(cause, httpx.HTTPStatusError)
+                    else None
+                )
                 logger.warning(
                     f"Unable to fetch MARS suggestions for {idx_id}",
-                    extra={"error message": f"{error}"},
+                    extra={"error message": f"{error}", "status_code": status_code},
                 )
                 continue
             result = task.result()
