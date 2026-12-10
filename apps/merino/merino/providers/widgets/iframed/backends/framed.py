@@ -191,13 +191,11 @@ class FramedWidgetsBackend:
         # and one more "blob" for good measure.
         return {blob for blob in blobs if blob.endswith("/")}
 
-    async def promote_widgets(
-        self,
-    ) -> dict[str, PromotionStatus] | None:  # pragma no cover
+    async def promote_widgets(self) -> dict[str, PromotionStatus] | None:
         """Promote the widget from the quarantine bucket to public bucket on success.
 
-        Returns None if the process failed. Otherwise, returns a dict with promotion status for each widget.
-        e.g
+        Returns None if promotion is run in a non-stage env. Otherwise, returns a
+        dict with promotion status for each widget that has a quarantine bucket, e.g.
         {
          "horoscopes": "promoted",
          "solitaire": "skipped",
@@ -205,62 +203,123 @@ class FramedWidgetsBackend:
         }
 
         """
-        # TODO loop to contain promotion logic for each widget.
-        return None
+        # make sure we run in only stage env for now.
+        if settings.current_env.lower() != "stage":
+            logger.info(
+                "Framed widget promotion only runs in stage, skipping.",
+                extra={"env": settings.current_env},
+            )
+            return None
 
-    async def _process_release(
-        self, widget: FramedWidgetGCS, release: str, files: list[str]
-    ) -> tuple[str, PromotionStatus]:
-        """Attempt to promote a semver release from a quarantine bucket to a public-facing bucket."""
+        latest_releases = await self.get_latest_semver_from_quarantine_buckets()
+        results: dict[str, PromotionStatus] = {}
+
+        # widgets are processed one at a time.
+        for widget in self.widgets_manifest:
+            if widget.id not in latest_releases:
+                # no quarantine bucket for this widget
+                continue
+
+            release = latest_releases[widget.id]
+
+            if release is None:
+                # failure already logged and reported by get_latest_semver_from_quarantine_buckets
+                results[widget.id] = "error"
+                continue
+
+            try:
+                results[widget.id] = await self._process_release(widget, release)
+            except Exception as ex:
+                # never let one widget's failure stop the remaining widgets from being processed
+                logger.info(
+                    "Error processing framed widget release",
+                    extra={"id": widget.id, "release": release, "error": str(ex)},
+                )
+                sentry_sdk.capture_exception(ex)
+                results[widget.id] = "error"
+
+        logger.info("Framed widget promotion results", extra={"results": results})
+
+        return results
+
+    async def _process_release(self, widget: FramedWidgetGCS, release: str) -> PromotionStatus:
+        """Attempt to promote a semver release from a quarantine bucket to a public-facing bucket.
+
+        Steps:
+        1. list the release files in the quarantine bucket
+        2. download and parse the SHA256SUMS file
+        3. verify every file listed in SHA256SUMS exists in the quarantine bucket
+        4. download the release locally
+        5. verify the hash of every downloaded file matches SHA256SUMS
+        6. scan the downloaded release with Wiz
+
+        Not yet implemented: checking the release doesn't already exist in the public-facing
+        bucket, and uploading the release to it. Until then, a release that passes every check
+        is reported as "skipped".
+        """
+        bucket_name = widget.quarantine_bucket_name
+        files = await self._get_release_files_from_bucket(semver=release, bucket_name=bucket_name)
+
         # if SHA256SUMS is missing, exit early. should be a rare edge case, but good to check.
         if f"{release}/SHA256SUMS" not in files:
             logger.error(f"{widget.id} release {release} missing SHA256SUMS file.")
+            return "error"
 
-            return widget.id, "error"
+        try:
+            sha256sums = await self._get_sha256sums(semver=release, bucket_name=bucket_name)
+        except Exception as ex:
+            # covers both download failures and a malformed SHA256SUMS file
+            logger.error(
+                f"{widget.id} release {release} SHA256SUMS could not be read.",
+                extra={"error": str(ex)},
+            )
+            sentry_sdk.capture_exception(ex)
+            return "error"
 
-        # download the release to a temp dir, check all files, and, if everything looks good, upload to the public facing bucket.
+        if not FramedWidgetsBackend.verify_release_completeness(sha256sums, files, release):
+            logger.error(
+                f"{widget.id} release {release} files in GCS don't match SHA256SUMS.",
+                extra={"files": files},
+            )
+            sentry_sdk.capture_message(
+                f"{widget.id} release {release} files in GCS don't match SHA256SUMS",
+                level="error",
+            )
+            return "error"
+
+        # download the release to a temp dir and check all files.
         # this "with" context will delete all files in tmpdir_name once the context ends, so we don't have to do any additional cleanup.
         with tempfile.TemporaryDirectory() as tmpdir_name:
             local_files = await self._download_release_files(widget, release, files, tmpdir_name)
 
             if local_files is None:
-                return widget.id, "error"
+                return "error"
+
+            release_dir = os.path.join(tmpdir_name, release)
+
+            # SHA256SUMS is a special file used for verification. it isn't listed in itself,
+            # and does not need to be uploaded to the public-facing bucket.
+            sha256sums_path = os.path.join(release_dir, "SHA256SUMS")
+            release_files = [f for f in local_files if f != sha256sums_path]
+
+            # verify_release_checksums logs and reports any failure to Sentry.
+            if not FramedWidgetsBackend.verify_release_checksums(
+                sha256sums, release_files, release_dir, widget.id, release
+            ):
+                return "error"
 
             # scan the downloaded release with Wiz. wiz_scan logs and reports any failure to Sentry.
             if not await self.wiz_scan(
-                local_directory=os.path.join(tmpdir_name, release),
-                widget_id=widget.id,
-                release=release,
+                local_directory=release_dir, widget_id=widget.id, release=release
             ):
-                return widget.id, "error"
+                return "error"
 
-            # separate the SHA256SUMS file from the rest of the files.
-            # SHA256SUMS is a special file used for verification, and does not need to be uploaded to the public-facing bucket.
-            # sha256_file = next(f for f in local_files if f.endswith("SHA256SUMS"))
-            # release_files = [f for f in local_files if not f.endswith("SHA256SUMS")]
+            # TODO: verify the release doesn't already exist in the public-facing bucket.
+            # TODO: upload release_files to the public-facing bucket.
 
-            # very pseudo-code below, but to brainstorm remaining steps
-            #
-            # TODO: read SHA256SUMS file - probably into a list of tuples (file name / sha)
-            # sha256sums = self.readSha256Sums(sha256_file)
-            #
-            # TODO: ensure all files listed in sha256sums exist
-            # filesExist = self.sha256VerifyFileList(sha256sums, release_files)
-            #
-            # TODO: ensure all files match their SHA checksums
-            # checksums_verified = self.verify_release_checksums(
-            #     sha256sums, release_files, os.path.join(tmpdir_name, release), widget.id, release
-            # )
-            #
-            # TODO: if all SHAs are verified, upload each release file in a non-semver folder for "staging"
-            # for file in release_files:
-            #   uploaded = self.promote_release_file(file)
-            #
-            # TODO: if all uploads succeed, rename all uploaded files to a semver-ly named folder
-
-            # default to skipped during development
-            logger.info(f"{widget.id} release {release} - all files downloaded. Looking good.")
-            return widget.id, "skipped"
+            # default to skipped until uploading is implemented
+            logger.info(f"{widget.id} release {release} passed all checks. Looking good.")
+            return "skipped"
 
     async def _download_release_files(
         self, widget: FramedWidgetGCS, release: str, files: list[str], tmp_dir: str

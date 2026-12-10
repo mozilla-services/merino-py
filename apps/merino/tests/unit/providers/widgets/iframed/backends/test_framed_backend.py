@@ -19,7 +19,7 @@ from gcloud.aio.storage import Storage
 from pydantic import HttpUrl
 from pytest import LogCaptureFixture
 from unittest.mock import AsyncMock, MagicMock, patch
-from typing import Any
+from typing import Any, Callable
 
 from merino.providers.widgets.iframed.backends.framed import (
     _ASYNC_TASK_NAME_PREFIX,
@@ -613,114 +613,277 @@ class TestDownloadReleaseFiles:
         assert "1.0.0/index.html failed to download" in caplog.text
 
 
+FRAMED_MODULE = "merino.providers.widgets.iframed.backends.framed"
+
+
+class TestPromoteWidgets:
+    """Test the promote_widgets function."""
+
+    @pytest.fixture(autouse=True)
+    def stage_env(self, force_env: Callable[[str], None]) -> None:
+        """Run promote_widgets as if in stage, the only environment it's enabled in."""
+        force_env("stage")
+
+    @pytest.fixture(name="manifest")
+    def fixture_manifest(self) -> list[FramedWidgetGCS]:
+        """Return a manifest with two quarantined widgets and one without a quarantine bucket."""
+        return [
+            WIDGET_MANIFEST[0],
+            WIDGET_MANIFEST[1],
+            WIDGET_MANIFEST[0].model_copy(
+                update={"id": "test3", "quarantine_bucket_name": "test quarantine bucket 3"}
+            ),
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("env", ["production", "development", "testing"])
+    async def test_skipped_outside_stage(
+        self, backend: FramedWidgetsBackend, force_env: Callable[[str], None], env: str
+    ) -> None:
+        """Verify promotion is a no-op outside of stage."""
+        force_env(env)
+
+        with patch.object(
+            backend, "get_latest_semver_from_quarantine_buckets", new=AsyncMock()
+        ) as get_latest:
+            assert await backend.promote_widgets() is None
+
+        get_latest.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_processes_each_quarantined_widget(
+        self, backend: FramedWidgetsBackend, manifest: list[FramedWidgetGCS]
+    ) -> None:
+        """Verify each widget with a quarantine bucket has its latest release processed."""
+        backend.widgets_manifest = manifest
+
+        with (
+            patch.object(
+                backend,
+                "get_latest_semver_from_quarantine_buckets",
+                new=AsyncMock(return_value={"test1": "1.0.0", "test3": "2.0.0"}),
+            ),
+            patch.object(
+                backend, "_process_release", new=AsyncMock(side_effect=["skipped", "error"])
+            ) as process,
+        ):
+            result = await backend.promote_widgets()
+
+        assert result == {"test1": "skipped", "test3": "error"}
+        assert [(c.args[0].id, c.args[1]) for c in process.await_args_list] == [
+            ("test1", "1.0.0"),
+            ("test3", "2.0.0"),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_error_when_latest_release_not_found(
+        self, backend: FramedWidgetsBackend, manifest: list[FramedWidgetGCS]
+    ) -> None:
+        """Verify a widget whose latest release lookup failed is marked as an error."""
+        backend.widgets_manifest = manifest
+
+        with (
+            patch.object(
+                backend,
+                "get_latest_semver_from_quarantine_buckets",
+                new=AsyncMock(return_value={"test1": None, "test3": "2.0.0"}),
+            ),
+            patch.object(
+                backend, "_process_release", new=AsyncMock(return_value="skipped")
+            ) as process,
+        ):
+            result = await backend.promote_widgets()
+
+        assert result == {"test1": "error", "test3": "skipped"}
+        process.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_exception_does_not_stop_other_widgets(
+        self, backend: FramedWidgetsBackend, manifest: list[FramedWidgetGCS]
+    ) -> None:
+        """Verify an unexpected exception for one widget is reported and the loop continues."""
+        backend.widgets_manifest = manifest
+        error = RuntimeError("boom")
+
+        with (
+            patch.object(
+                backend,
+                "get_latest_semver_from_quarantine_buckets",
+                new=AsyncMock(return_value={"test1": "1.0.0", "test3": "2.0.0"}),
+            ),
+            patch.object(
+                backend, "_process_release", new=AsyncMock(side_effect=[error, "skipped"])
+            ),
+            patch(f"{FRAMED_MODULE}.sentry_sdk.capture_exception") as capture_exception,
+        ):
+            result = await backend.promote_widgets()
+
+        assert result == {"test1": "error", "test3": "skipped"}
+        capture_exception.assert_called_once_with(error)
+
+
 class TestProcessRelease:
     """Test the _process_release function."""
 
+    RELEASE = "1.0.0"
     FILES = ["1.0.0/SHA256SUMS", "1.0.0/index.html"]
+    CONTENTS = b"<html></html>"
 
-    @pytest.mark.asyncio
-    async def test_error_when_sha256sums_missing(
-        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
-    ) -> None:
-        """Verify the release errors early when SHA256SUMS is missing."""
-        caplog.set_level(logging.ERROR)
+    @pytest.fixture(name="sha256sums")
+    def fixture_sha256sums(self) -> list[tuple[str, str]]:
+        """Return a parsed SHA256SUMS matching FILES and CONTENTS."""
+        return [(hashlib.sha256(self.CONTENTS).hexdigest(), "index.html")]
 
-        with patch.object(backend, "_download_release_files", new_callable=AsyncMock) as download:
-            result = await backend._process_release(
-                widget=WIDGET_MANIFEST[0], release="1.0.0", files=["1.0.0/index.html"]
-            )
+    @pytest.fixture(name="gcs")
+    def fixture_gcs(self, backend: FramedWidgetsBackend, sha256sums: list[tuple[str, str]]):
+        """Patch the GCS lookups and file downloads with a release that passes every check.
 
-        assert result == ("test1", "error")
-        download.assert_not_called()
-        assert "missing SHA256SUMS" in caplog.text
-
-    @pytest.mark.asyncio
-    async def test_file_downloads_succeed(self, backend: FramedWidgetsBackend) -> None:
-        """Verify result when file downloading succeeds."""
+        Downloads write real files to the temp dir so checksum verification runs for real.
+        """
 
         async def fake_download(
             widget: FramedWidgetGCS, release: str, files: list[str], tmp_dir: str
         ) -> list[str] | None:
-            return self.FILES
+            local_files = []
+            for file in files:
+                local_path = Path(tmp_dir) / file
+                local_path.parent.mkdir(parents=True, exist_ok=True)
+                local_path.write_bytes(self.CONTENTS)
+                local_files.append(str(local_path))
+            return local_files
 
         with (
+            patch.object(
+                backend,
+                "_get_release_files_from_bucket",
+                new=AsyncMock(return_value=list(self.FILES)),
+            ) as list_files,
+            patch.object(
+                backend, "_get_sha256sums", new=AsyncMock(return_value=sha256sums)
+            ) as get_sha256sums,
             patch.object(
                 backend, "_download_release_files", side_effect=fake_download
             ) as download,
             patch.object(backend, "wiz_scan", new=AsyncMock(return_value=True)) as wiz_scan,
         ):
-            result = await backend._process_release(
-                widget=WIDGET_MANIFEST[0], release="1.0.0", files=self.FILES
+            yield MagicMock(
+                list_files=list_files,
+                get_sha256sums=get_sha256sums,
+                download=download,
+                wiz_scan=wiz_scan,
             )
 
+    async def _process(self, backend: FramedWidgetsBackend) -> str:
+        return await backend._process_release(widget=WIDGET_MANIFEST[0], release=self.RELEASE)
+
+    @pytest.mark.asyncio
+    async def test_passes_all_checks(self, backend: FramedWidgetsBackend, gcs: MagicMock) -> None:
+        """Verify a release passing every check is skipped (uploading isn't implemented yet)."""
         # temporary result check while dev is in progress - will need to be updated later
-        assert result == ("test1", "skipped")
-        assert download.call_count == 1
+        assert await self._process(backend) == "skipped"
+
+        gcs.list_files.assert_awaited_once_with(
+            semver="1.0.0", bucket_name="test quarantine bucket 1"
+        )
+        gcs.get_sha256sums.assert_awaited_once_with(
+            semver="1.0.0", bucket_name="test quarantine bucket 1"
+        )
+        assert gcs.download.call_count == 1
 
         # the scan should target the release folder within the temp download directory
-        wiz_scan.assert_awaited_once()
-        assert wiz_scan.call_args.kwargs["local_directory"].endswith("/1.0.0")
-        assert wiz_scan.call_args.kwargs["widget_id"] == "test1"
-        assert wiz_scan.call_args.kwargs["release"] == "1.0.0"
+        gcs.wiz_scan.assert_awaited_once()
+        assert gcs.wiz_scan.call_args.kwargs["local_directory"].endswith("/1.0.0")
+        assert gcs.wiz_scan.call_args.kwargs["widget_id"] == "test1"
+        assert gcs.wiz_scan.call_args.kwargs["release"] == "1.0.0"
 
     @pytest.mark.asyncio
-    async def test_error_when_wiz_scan_fails(self, backend: FramedWidgetsBackend) -> None:
-        """Verify the release errors when the Wiz scan fails."""
-
-        async def fake_download(
-            widget: FramedWidgetGCS, release: str, files: list[str], tmp_dir: str
-        ) -> list[str] | None:
-            return self.FILES
-
-        with (
-            patch.object(backend, "_download_release_files", side_effect=fake_download),
-            patch.object(backend, "wiz_scan", new=AsyncMock(return_value=False)) as wiz_scan,
-        ):
-            result = await backend._process_release(
-                widget=WIDGET_MANIFEST[0], release="1.0.0", files=self.FILES
-            )
-
-        assert result == ("test1", "error")
-        wiz_scan.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_file_downloads_fail(
-        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
+    @pytest.mark.parametrize(
+        "files",
+        [["1.0.0/index.html"], ["1.0.0/images/SHA256SUMS", "1.0.0/index.html"]],
+        ids=["missing", "not_in_release_root"],
+    )
+    async def test_error_when_sha256sums_missing(
+        self,
+        backend: FramedWidgetsBackend,
+        gcs: MagicMock,
+        caplog: LogCaptureFixture,
+        files: list[str],
     ) -> None:
-        """Verify result when download files fails."""
+        """Verify the release errors early when SHA256SUMS isn't at the release root."""
         caplog.set_level(logging.ERROR)
+        gcs.list_files.return_value = files
 
-        async def fake_download(
-            widget: FramedWidgetGCS, release: str, files: list[str], tmp_dir: str
-        ) -> list[str] | None:
-            return None
+        assert await self._process(backend) == "error"
 
-        with (
-            patch.object(backend, "_download_release_files", new=fake_download),
-        ):
-            result = await backend._process_release(
-                widget=WIDGET_MANIFEST[0], release="1.0.0", files=self.FILES
-            )
-
-        assert result == ("test1", "error")
-
-    @pytest.mark.asyncio
-    async def test_error_when_sha256sums_not_in_release_root(
-        self, backend: FramedWidgetsBackend, caplog: LogCaptureFixture
-    ) -> None:
-        """Verify a SHA256SUMS file outside the release root does not count."""
-        caplog.set_level(logging.ERROR)
-
-        with patch.object(backend, "_download_release_files", new_callable=AsyncMock) as download:
-            result = await backend._process_release(
-                widget=WIDGET_MANIFEST[0],
-                release="1.0.0",
-                files=["1.0.0/images/SHA256SUMS", "1.0.0/index.html"],
-            )
-
-        assert result == ("test1", "error")
-        download.assert_not_called()
+        gcs.get_sha256sums.assert_not_called()
+        gcs.download.assert_not_called()
         assert "missing SHA256SUMS" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_error_when_sha256sums_unreadable(
+        self, backend: FramedWidgetsBackend, gcs: MagicMock
+    ) -> None:
+        """Verify the release errors and reports to Sentry when SHA256SUMS can't be read."""
+        error = ValueError("Malformed SHA256SUMS line 1")
+        gcs.get_sha256sums.side_effect = error
+
+        with patch(f"{FRAMED_MODULE}.sentry_sdk.capture_exception") as capture_exception:
+            assert await self._process(backend) == "error"
+
+        capture_exception.assert_called_once_with(error)
+        gcs.download.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_error_when_release_incomplete(
+        self, backend: FramedWidgetsBackend, gcs: MagicMock
+    ) -> None:
+        """Verify the release errors when a file listed in SHA256SUMS is missing from GCS."""
+        gcs.get_sha256sums.return_value = [
+            (SHA_HASH_A, "index.html"),
+            (SHA_HASH_B, "missing.js"),
+        ]
+
+        with patch(f"{FRAMED_MODULE}.sentry_sdk.capture_message") as capture_message:
+            assert await self._process(backend) == "error"
+
+        capture_message.assert_called_once()
+        gcs.download.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_error_when_downloads_fail(
+        self, backend: FramedWidgetsBackend, gcs: MagicMock
+    ) -> None:
+        """Verify the release errors when downloading files fails."""
+        gcs.download.side_effect = None
+        gcs.download.return_value = None
+
+        assert await self._process(backend) == "error"
+
+        gcs.wiz_scan.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_error_when_checksums_mismatch(
+        self, backend: FramedWidgetsBackend, gcs: MagicMock
+    ) -> None:
+        """Verify the release errors, without a Wiz scan, when a file hash doesn't match."""
+        gcs.get_sha256sums.return_value = [(SHA_HASH_A, "index.html")]
+
+        with patch(f"{FRAMED_MODULE}.sentry_sdk.capture_message") as capture_message:
+            assert await self._process(backend) == "error"
+
+        capture_message.assert_called_once()
+        gcs.wiz_scan.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_error_when_wiz_scan_fails(
+        self, backend: FramedWidgetsBackend, gcs: MagicMock
+    ) -> None:
+        """Verify the release errors when the Wiz scan fails."""
+        gcs.wiz_scan.return_value = False
+
+        assert await self._process(backend) == "error"
+
+        gcs.wiz_scan.assert_awaited_once()
 
 
 class TestGetSha256sums:
