@@ -13,12 +13,12 @@ from pydantic import HttpUrl
 from merino_common.utils import cron
 from merino.configs import settings
 
-from merino.providers.widgets.iframed.backends.protocol import (
+from merino.providers.widgets.framed.backends.protocol import (
     FramedWidgetResponse,
     FramedWidgetsApiResponse,
     PromotionStatus,
 )
-from merino.providers.widgets.iframed.backends.framed import FramedWidgetsBackend
+from merino.providers.widgets.framed.backends.framed import FramedWidgetsBackend
 
 logger = logging.getLogger(__name__)
 

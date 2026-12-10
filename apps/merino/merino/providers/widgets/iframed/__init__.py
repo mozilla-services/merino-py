@@ -1,1 +1,0 @@
-"""iframed widgets provider."""

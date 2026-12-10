@@ -14,8 +14,8 @@ from pytest_mock import MockerFixture
 from merino.cache.none import NoCacheAdapter
 from merino.main import app
 from merino.providers.widgets import get_framed_widgets_provider, get_wrexham_provider
-from merino.providers.widgets.iframed.provider import Provider as FramedWidgetsProvider
-from merino.providers.widgets.iframed.backends.framed import FramedWidgetsBackend
+from merino.providers.widgets.framed.provider import Provider as FramedWidgetsProvider
+from merino.providers.widgets.framed.backends.framed import FramedWidgetsBackend
 from merino.providers.widgets.wrexham.provider import (
     WrexhamProvider,
     circuit_breaker,
@@ -85,20 +85,20 @@ def fixture_backend_mock(mocker: MockerFixture) -> Any:
 def fixture_framed_widgets_provider(
     framed_widgets_backend_mock: Any, statsd_mock: Any
 ) -> FramedWidgetsProvider:
-    """Create an iframed widgets provider."""
+    """Create a framed widgets provider."""
     return FramedWidgetsProvider(
         backend=framed_widgets_backend_mock,
         cron_interval_sec=60,
         enabled=True,
         metrics_client=statsd_mock,
-        name="test_iframed_widgets",
+        name="test_framed_widgets",
         resync_interval_sec=600,
     )
 
 
 @pytest.fixture(name="inject_framed_widgets_provider", autouse=True)
 def fixture_inject_framed_widgets_provider(framed_widgets_provider: FramedWidgetsProvider):
-    """Inject the iframed widgets provider into the app for testing."""
+    """Inject the framed widgets provider into the app for testing."""
 
     def get_test_framed_widgets_provider() -> FramedWidgetsProvider:
         return framed_widgets_provider

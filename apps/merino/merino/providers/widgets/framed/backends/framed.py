@@ -19,12 +19,12 @@ from pydantic import HttpUrl
 from gcloud.aio.storage import Bucket, Storage
 
 from merino.configs import settings
-from merino.providers.widgets.iframed.backends.protocol import (
+from merino.providers.widgets.framed.backends.protocol import (
     FramedWidgetResponse,
     FramedWidgetGCS,
     PromotionStatus,
 )
-from merino.providers.widgets.iframed.backends.widgets_manifest import build_manifest
+from merino.providers.widgets.framed.backends.widgets_manifest import build_manifest
 from merino.utils import task_runner
 
 logger = logging.getLogger(__name__)

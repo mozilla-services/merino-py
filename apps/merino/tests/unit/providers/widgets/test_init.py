@@ -18,7 +18,7 @@ from merino.providers.widgets import (
     init_providers,
     shutdown_providers,
 )
-from merino.providers.widgets.iframed.provider import Provider as FramedWidgetProvider
+from merino.providers.widgets.framed.provider import Provider as FramedWidgetProvider
 from merino.providers.widgets.travel.kayak.provider import Provider as TravelProvider
 from merino.providers.widgets.wrexham.provider import WrexhamProvider
 
@@ -162,11 +162,11 @@ class TestFramedWidgetsProvider:
 
             await init_providers()
 
-            iframed_widget_provider = widgets._framed_widgets_provider
+            framed_widget_provider = widgets._framed_widgets_provider
 
-            assert isinstance(iframed_widget_provider, FramedWidgetProvider)
-            assert iframed_widget_provider.name == "iframed Widgets Provider"
-            assert iframed_widget_provider.metrics_client == mock_metrics_client_instance
+            assert isinstance(framed_widget_provider, FramedWidgetProvider)
+            assert framed_widget_provider.name == "framed Widgets Provider"
+            assert framed_widget_provider.metrics_client == mock_metrics_client_instance
 
             mock_get_metrics_client.assert_called()
 
@@ -181,6 +181,6 @@ class TestFramedWidgetsProvider:
         """Verify that get_framed_widgets_provider raises ValueError when _framed_widget_provider is not initialized."""
         with patch("merino.providers.widgets._framed_widgets_provider", None):
             with pytest.raises(
-                ValueError, match="iframed widgets provider has not been initialized."
+                ValueError, match="framed widgets provider has not been initialized."
             ):
                 get_framed_widgets_provider()

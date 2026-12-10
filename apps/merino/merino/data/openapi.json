@@ -749,8 +749,8 @@
           "widgets"
         ],
         "summary": "All enabled widgets intended to be displayed in iframes",
-        "description": "Query merino for framed widgets.\n\n**Args**:\n- locale: optionally provided by the caller, defaults to en-US (future-proofing design)\n- provider: Injected iframed widgets provider dependency used to build response.",
-        "operationId": "get_iframed_widgets_api_v1_widgets_framed_get",
+        "description": "Query merino for framed widgets.\n\n**Args**:\n- locale: optionally provided by the caller, defaults to en-US (future-proofing design)\n- provider: Injected framed widgets provider dependency used to build response.",
+        "operationId": "get_framed_widgets_api_v1_widgets_framed_get",
         "parameters": [
           {
             "name": "locale",

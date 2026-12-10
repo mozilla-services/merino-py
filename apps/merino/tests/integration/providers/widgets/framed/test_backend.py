@@ -16,8 +16,8 @@ from google.cloud.storage import Bucket, Client
 from unittest.mock import AsyncMock, MagicMock, patch
 from typing import Generator
 
-from merino.providers.widgets.iframed.backends.framed import FramedWidgetsBackend
-from merino.providers.widgets.iframed.backends.protocol import (
+from merino.providers.widgets.framed.backends.framed import FramedWidgetsBackend
+from merino.providers.widgets.framed.backends.protocol import (
     FramedWidgetGCS,
     FramedWidgetResponse,
 )
@@ -231,7 +231,7 @@ class TestPromoteWidgetsLatestRelease:
         with (
             patch.object(backend, "_process_release", new=AsyncMock()) as process,
             patch(
-                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_exception"
+                "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_exception"
             ) as mock_capture_exception,
         ):
             result = await backend.promote_widgets()
@@ -435,7 +435,7 @@ class TestUploadReleaseToHiddenFolder:
     ) -> None:
         """Verify a real GCS failure returns None and reports to Sentry once."""
         with patch(
-            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
         ) as mock_capture_message:
             result = await backend._upload_release_to_hidden_folder(
                 widget_id="test",

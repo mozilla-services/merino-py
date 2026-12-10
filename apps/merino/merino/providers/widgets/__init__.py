@@ -8,8 +8,8 @@ from merino.cache.redis import RedisAdapter, create_redis_clients
 from merino.configs import settings
 from merino.providers.widgets.travel.kayak.backends.kayak import KayakBackend
 from merino.providers.widgets.travel.kayak.provider import Provider as TravelProvider
-from merino.providers.widgets.iframed.provider import Provider as FramedWidgetsProvider
-from merino.providers.widgets.iframed.backends.framed import FramedWidgetsBackend
+from merino.providers.widgets.framed.provider import Provider as FramedWidgetsProvider
+from merino.providers.widgets.framed.backends.framed import FramedWidgetsBackend
 from merino.providers.widgets.wrexham.provider import WrexhamProvider
 from merino.providers.widgets.wrexham.store import WrexhamStore
 from merino.utils.metrics import get_metrics_client
@@ -93,7 +93,7 @@ async def init_framed_widget_provider() -> None:
         cron_interval_sec=_framed_widgets_provider_cron_interval_sec,
         enabled=_framed_widgets_provider_enabled,
         metrics_client=get_metrics_client(),
-        name="iframed Widgets Provider",
+        name="framed Widgets Provider",
         resync_interval_sec=_framed_widgets_provider_resync_interval_sec,
     )
 
@@ -103,7 +103,7 @@ async def init_framed_widget_provider() -> None:
 def get_framed_widgets_provider() -> FramedWidgetsProvider:
     """Return the framed widgets provider"""
     if _framed_widgets_provider is None:
-        raise ValueError("iframed widgets provider has not been initialized.")
+        raise ValueError("framed widgets provider has not been initialized.")
 
     return _framed_widgets_provider
 

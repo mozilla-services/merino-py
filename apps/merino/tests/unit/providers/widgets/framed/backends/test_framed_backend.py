@@ -21,12 +21,12 @@ from pytest import LogCaptureFixture
 from unittest.mock import AsyncMock, MagicMock, patch
 from typing import Any, Generator
 
-from merino.providers.widgets.iframed.backends.framed import (
+from merino.providers.widgets.framed.backends.framed import (
     _ASYNC_TASK_NAME_PREFIX,
     _ASYNC_TASK_NAME_SUFFIX,
     FramedWidgetsBackend,
 )
-from merino.providers.widgets.iframed.backends.protocol import (
+from merino.providers.widgets.framed.backends.protocol import (
     FramedWidgetGCS,
     FramedWidgetResponse,
 )
@@ -326,7 +326,7 @@ class TestBuildWidgetResponse:
             # get error records
             error_records = filter_caplog(
                 caplog.records,
-                "merino.providers.widgets.iframed.backends.framed",
+                "merino.providers.widgets.framed.backends.framed",
             )
 
             # verify expected error was logged
@@ -359,7 +359,7 @@ class TestBuildWidgetResponse:
             # get error records
             error_records = filter_caplog(
                 caplog.records,
-                "merino.providers.widgets.iframed.backends.framed",
+                "merino.providers.widgets.framed.backends.framed",
             )
 
             # verify expected error was logged
@@ -520,7 +520,7 @@ class TestDownloadReleaseFiles:
 
         with (
             patch(
-                "merino.providers.widgets.iframed.backends.framed._download_release_timeout", 0.01
+                "merino.providers.widgets.framed.backends.framed._download_release_timeout", 0.01
             ),
             patch.object(backend, "_download_blob", new=slow_download),
         ):
@@ -557,7 +557,7 @@ class TestDownloadReleaseFiles:
         assert_download_failure_logged(caplog, file="1.0.0/index.html", error="oh no!")
 
 
-FRAMED_MODULE = "merino.providers.widgets.iframed.backends.framed"
+FRAMED_MODULE = "merino.providers.widgets.framed.backends.framed"
 
 
 def assert_download_failure_logged(caplog: LogCaptureFixture, file: str, error: str) -> None:
@@ -1104,7 +1104,7 @@ class TestVerifyReleaseChecksums:
         caplog.set_level(logging.INFO)
 
         with patch(
-            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
         ) as mock_capture_message:
             assert (
                 FramedWidgetsBackend.verify_release_checksums(
@@ -1115,7 +1115,7 @@ class TestVerifyReleaseChecksums:
 
         mock_capture_message.assert_not_called()
         assert (
-            filter_caplog(caplog.records, "merino.providers.widgets.iframed.backends.framed") == []
+            filter_caplog(caplog.records, "merino.providers.widgets.framed.backends.framed") == []
         )
 
     def test_uppercase_hashes_match(self, local_files: list[str], release_dir: Path) -> None:
@@ -1156,7 +1156,7 @@ class TestVerifyReleaseChecksums:
         (release_dir / "horoscope/aries.svg").write_bytes(b"<svg>tampered</svg>")
 
         with patch(
-            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
         ) as mock_capture_message:
             result = FramedWidgetsBackend.verify_release_checksums(
                 parsed, local_files, str(release_dir), "test1", "1.2.0"
@@ -1181,7 +1181,7 @@ class TestVerifyReleaseChecksums:
 
         error_records = filter_caplog(
             caplog.records,
-            "merino.providers.widgets.iframed.backends.framed",
+            "merino.providers.widgets.framed.backends.framed",
         )
 
         assert len(error_records) == 1
@@ -1205,7 +1205,7 @@ class TestVerifyReleaseChecksums:
         (release_dir / "assets/app.js").write_bytes(b"changed")
 
         with patch(
-            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
         ) as mock_capture_message:
             result = FramedWidgetsBackend.verify_release_checksums(
                 parsed, local_files, str(release_dir), "test1", "1.2.0"
@@ -1216,7 +1216,7 @@ class TestVerifyReleaseChecksums:
 
         error_records = filter_caplog(
             caplog.records,
-            "merino.providers.widgets.iframed.backends.framed",
+            "merino.providers.widgets.framed.backends.framed",
         )
 
         assert len(error_records) == 1
@@ -1236,7 +1236,7 @@ class TestVerifyReleaseChecksums:
         extra_file.write_bytes(b"surprise")
 
         with patch(
-            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+            "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
         ) as mock_capture_message:
             result = FramedWidgetsBackend.verify_release_checksums(
                 parsed, local_files + [str(extra_file)], str(release_dir), "test1", "1.2.0"
@@ -1247,7 +1247,7 @@ class TestVerifyReleaseChecksums:
 
         error_records = filter_caplog(
             caplog.records,
-            "merino.providers.widgets.iframed.backends.framed",
+            "merino.providers.widgets.framed.backends.framed",
         )
 
         assert len(error_records) == 1
@@ -1267,7 +1267,7 @@ class TestVerifyReleaseChecksums:
         with (
             patch("builtins.open", side_effect=OSError("permission denied")),
             patch(
-                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+                "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
             ) as mock_capture_message,
         ):
             result = FramedWidgetsBackend.verify_release_checksums(
@@ -1279,7 +1279,7 @@ class TestVerifyReleaseChecksums:
 
         error_records = filter_caplog(
             caplog.records,
-            "merino.providers.widgets.iframed.backends.framed",
+            "merino.providers.widgets.framed.backends.framed",
         )
 
         assert len(error_records) == 1
@@ -1295,9 +1295,9 @@ class TestWizScan:
     def fixture_wiz_credentials(self):
         """Patch in Wiz credentials, which are empty in the testing config."""
         with (
-            patch("merino.providers.widgets.iframed.backends.framed._wiz_client_id", "test-id"),
+            patch("merino.providers.widgets.framed.backends.framed._wiz_client_id", "test-id"),
             patch(
-                "merino.providers.widgets.iframed.backends.framed._wiz_client_secret",
+                "merino.providers.widgets.framed.backends.framed._wiz_client_secret",
                 "test-secret",
             ),
         ):
@@ -1329,11 +1329,11 @@ class TestWizScan:
 
         with (
             patch(
-                "merino.providers.widgets.iframed.backends.framed.asyncio.create_subprocess_exec",
+                "merino.providers.widgets.framed.backends.framed.asyncio.create_subprocess_exec",
                 new=AsyncMock(return_value=process),
             ) as mock_create_subprocess_exec,
             patch(
-                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+                "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
             ) as mock_capture_message,
         ):
             result = await backend.wiz_scan(
@@ -1355,7 +1355,7 @@ class TestWizScan:
 
         records = filter_caplog(
             caplog.records,
-            "merino.providers.widgets.iframed.backends.framed",
+            "merino.providers.widgets.framed.backends.framed",
         )
 
         assert len(records) == 1
@@ -1379,17 +1379,17 @@ class TestWizScan:
         caplog.set_level(logging.INFO)
 
         with (
-            patch("merino.providers.widgets.iframed.backends.framed._wiz_client_id", client_id),
+            patch("merino.providers.widgets.framed.backends.framed._wiz_client_id", client_id),
             patch(
-                "merino.providers.widgets.iframed.backends.framed._wiz_client_secret",
+                "merino.providers.widgets.framed.backends.framed._wiz_client_secret",
                 client_secret,
             ),
             patch(
-                "merino.providers.widgets.iframed.backends.framed.asyncio.create_subprocess_exec",
+                "merino.providers.widgets.framed.backends.framed.asyncio.create_subprocess_exec",
                 new=AsyncMock(),
             ) as mock_create_subprocess_exec,
             patch(
-                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+                "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
             ) as mock_capture_message,
         ):
             result = await backend.wiz_scan(
@@ -1405,7 +1405,7 @@ class TestWizScan:
 
         error_records = filter_caplog(
             caplog.records,
-            "merino.providers.widgets.iframed.backends.framed",
+            "merino.providers.widgets.framed.backends.framed",
         )
 
         assert len(error_records) == 1
@@ -1428,14 +1428,14 @@ class TestWizScan:
 
         with (
             patch(
-                "merino.providers.widgets.iframed.backends.framed.asyncio.create_subprocess_exec",
+                "merino.providers.widgets.framed.backends.framed.asyncio.create_subprocess_exec",
                 new=AsyncMock(side_effect=error),
             ),
             patch(
-                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_exception"
+                "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_exception"
             ) as mock_capture_exception,
             patch(
-                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+                "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
             ) as mock_capture_message,
         ):
             result = await backend.wiz_scan(
@@ -1448,7 +1448,7 @@ class TestWizScan:
 
         error_records = filter_caplog(
             caplog.records,
-            "merino.providers.widgets.iframed.backends.framed",
+            "merino.providers.widgets.framed.backends.framed",
         )
 
         assert len(error_records) == 1
@@ -1476,13 +1476,13 @@ class TestWizScan:
         process.communicate = AsyncMock(side_effect=slow_communicate)
 
         with (
-            patch("merino.providers.widgets.iframed.backends.framed._wiz_scan_timeout", 0.01),
+            patch("merino.providers.widgets.framed.backends.framed._wiz_scan_timeout", 0.01),
             patch(
-                "merino.providers.widgets.iframed.backends.framed.asyncio.create_subprocess_exec",
+                "merino.providers.widgets.framed.backends.framed.asyncio.create_subprocess_exec",
                 new=AsyncMock(return_value=process),
             ),
             patch(
-                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+                "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
             ) as mock_capture_message,
         ):
             result = await backend.wiz_scan(
@@ -1496,7 +1496,7 @@ class TestWizScan:
 
         error_records = filter_caplog(
             caplog.records,
-            "merino.providers.widgets.iframed.backends.framed",
+            "merino.providers.widgets.framed.backends.framed",
         )
 
         assert len(error_records) == 1
@@ -1518,11 +1518,11 @@ class TestWizScan:
 
         with (
             patch(
-                "merino.providers.widgets.iframed.backends.framed.asyncio.create_subprocess_exec",
+                "merino.providers.widgets.framed.backends.framed.asyncio.create_subprocess_exec",
                 new=AsyncMock(return_value=process),
             ),
             patch(
-                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+                "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
             ) as mock_capture_message,
         ):
             result = await backend.wiz_scan(
@@ -1534,7 +1534,7 @@ class TestWizScan:
 
         error_records = filter_caplog(
             caplog.records,
-            "merino.providers.widgets.iframed.backends.framed",
+            "merino.providers.widgets.framed.backends.framed",
         )
 
         assert len(error_records) == 1
@@ -1557,11 +1557,11 @@ class TestWizScan:
 
         with (
             patch(
-                "merino.providers.widgets.iframed.backends.framed.asyncio.create_subprocess_exec",
+                "merino.providers.widgets.framed.backends.framed.asyncio.create_subprocess_exec",
                 new=AsyncMock(return_value=process),
             ),
             patch(
-                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+                "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
             ) as mock_capture_message,
         ):
             result = await backend.wiz_scan(
@@ -1593,7 +1593,7 @@ class TestWizScan:
 
         error_records = filter_caplog(
             caplog.records,
-            "merino.providers.widgets.iframed.backends.framed",
+            "merino.providers.widgets.framed.backends.framed",
         )
 
         assert len(error_records) == 1
@@ -1945,7 +1945,7 @@ class TestUploadReleaseToHiddenFolder:
         with (
             patch.object(backend, "_upload_release_files", new=AsyncMock()) as mock_upload,
             patch(
-                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+                "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
             ) as mock_capture_message,
         ):
             result = await backend._upload_release_to_hidden_folder(
@@ -1966,7 +1966,7 @@ class TestUploadReleaseToHiddenFolder:
         with (
             patch.object(backend, "_upload_release_files", new=AsyncMock(return_value=False)),
             patch(
-                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_message"
+                "merino.providers.widgets.framed.backends.framed.sentry_sdk.capture_message"
             ) as mock_capture_message,
         ):
             result = await backend._upload_release_to_hidden_folder(
@@ -2072,9 +2072,7 @@ class TestUploadReleaseFiles:
 
         with (
             patch.object(backend, "_upload_release_file", new=upload),
-            patch(
-                "merino.providers.widgets.iframed.backends.framed._upload_release_timeout", 0.01
-            ),
+            patch("merino.providers.widgets.framed.backends.framed._upload_release_timeout", 0.01),
         ):
             result = await backend._upload_release_files(
                 widget_id="test1",
@@ -2101,7 +2099,7 @@ class TestUploadReleaseFile:
 
         with (
             patch.object(backend, "gcs_client", gcs_client),
-            patch("merino.providers.widgets.iframed.backends.framed._upload_file_timeout", 42),
+            patch("merino.providers.widgets.framed.backends.framed._upload_file_timeout", 42),
         ):
             result = await backend._upload_release_file(
                 local_file_path="/local/abc/1.2.0/index.html",

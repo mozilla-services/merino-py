@@ -1,4 +1,4 @@
-"""Protocol for iframed widgets backend."""
+"""Protocol for framed widgets backend."""
 
 import datetime
 

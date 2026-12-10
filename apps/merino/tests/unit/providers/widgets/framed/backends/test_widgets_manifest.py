@@ -6,14 +6,14 @@
 
 from unittest.mock import patch
 
-from merino.providers.widgets.iframed.backends.widgets_manifest import build_manifest
+from merino.providers.widgets.framed.backends.widgets_manifest import build_manifest
 
 
 def test_build_manifest_happy_path() -> None:
     """Test happy path."""
     with (
         patch(
-            "merino.providers.widgets.iframed.backends.widgets_manifest.settings"
+            "merino.providers.widgets.framed.backends.widgets_manifest.settings"
         ) as mock_settings,
     ):
         mock_settings.widgets.providers.framed.bucket_name_kayak_travel = "test"
@@ -48,7 +48,7 @@ def test_build_manifest_missing_values() -> None:
     """Test missing settings values remove widgets from manifest."""
     with (
         patch(
-            "merino.providers.widgets.iframed.backends.widgets_manifest.settings"
+            "merino.providers.widgets.framed.backends.widgets_manifest.settings"
         ) as mock_settings,
     ):
         # yahoo horoscope and solitaire should not be included as required

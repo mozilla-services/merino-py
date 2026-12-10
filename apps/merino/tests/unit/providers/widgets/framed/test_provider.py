@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-"""Unit tests for the iframed widget provider module."""
+"""Unit tests for the framed widget provider module."""
 
 import asyncio
 import datetime
@@ -17,9 +17,9 @@ from pytest_mock import MockerFixture
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
-from merino.providers.widgets.iframed.provider import Provider as FramedWidgetProvider
-from merino.providers.widgets.iframed.backends.framed import FramedWidgetsBackend
-from merino.providers.widgets.iframed.backends.protocol import FramedWidgetResponse
+from merino.providers.widgets.framed.provider import Provider as FramedWidgetProvider
+from merino.providers.widgets.framed.backends.framed import FramedWidgetsBackend
+from merino.providers.widgets.framed.backends.protocol import FramedWidgetResponse
 
 
 @pytest.fixture(name="backend_mock")
@@ -36,7 +36,7 @@ def fixture_provider(backend_mock: Any, statsd_mock: Any) -> FramedWidgetProvide
         cron_interval_sec=60,
         enabled=True,
         metrics_client=statsd_mock,
-        name="iframed Widget Provider",
+        name="framed Widget Provider",
         resync_interval_sec=600,
     )
 
@@ -67,7 +67,7 @@ class TestInitialize:
 
         with (
             patch("asyncio.create_task", wraps=asyncio.create_task) as mock_create_task,
-            patch("merino.providers.widgets.iframed.provider.cron.Job") as mock_cron,
+            patch("merino.providers.widgets.framed.provider.cron.Job") as mock_cron,
         ):
             mock_job_instance = AsyncMock(name="mock_cron_job")
             mock_cron.return_value = mock_job_instance
