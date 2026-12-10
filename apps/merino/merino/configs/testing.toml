@@ -181,5 +181,4 @@ retry_wait_initial_seconds = 0.0
 retry_wait_jitter_seconds = 0.0
 
 [testing.widgets.providers.framed]
-cron_enabled = true
 inject_particle = false

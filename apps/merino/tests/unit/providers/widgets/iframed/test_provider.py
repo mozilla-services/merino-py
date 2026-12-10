@@ -45,11 +45,8 @@ class TestInitialize:
     """Tests against the initialize method."""
 
     @pytest.mark.asyncio
-    async def test_noop_when_disabled_and_cron_disabled(
-        self, provider: FramedWidgetProvider
-    ) -> None:
-        """Test that no cron processing happens if the cron is disabled."""
-        provider._cron_enabled = False
+    async def test_noop_when_disabled(self, provider: FramedWidgetProvider) -> None:
+        """Test that no fetch or cron happens if the provider is disabled."""
         provider._enabled = False
 
         with patch.object(provider, "_fetch", new=AsyncMock()) as mock_fetch:
@@ -63,8 +60,6 @@ class TestInitialize:
     @pytest.mark.asyncio
     async def test_cron_created(self, provider: FramedWidgetProvider) -> None:
         """Test that the cron is created."""
-        provider._cron_enabled = True
-
         with (
             patch("asyncio.create_task", wraps=asyncio.create_task) as mock_create_task,
             patch("merino.providers.widgets.iframed.provider.cron.Job") as mock_cron,
@@ -97,8 +92,6 @@ class TestInitialize:
         self, provider: FramedWidgetProvider
     ) -> None:
         """Test that fetch calls the backend, gets results, and sets last_fetch_at."""
-        provider._cron_enabled = True
-
         fake_widgets_response = [
             FramedWidgetResponse(
                 enabled=True, id="travel", vendor="mozilla", url=HttpUrl("https://www.mozilla.org")
@@ -127,7 +120,6 @@ class TestInitialize:
         self, provider: FramedWidgetProvider, caplog: LogCaptureFixture
     ) -> None:
         """A failed startup fetch is logged and the cron still starts."""
-        provider._cron_enabled = True
         caplog.set_level(logging.WARNING)
 
         with patch.object(provider, "_fetch", new=AsyncMock(side_effect=RuntimeError("ope!"))):
@@ -146,8 +138,6 @@ class TestShutdown:
     @pytest.mark.asyncio
     async def test_shutdown_with_cron_no_errors(self, provider: FramedWidgetProvider) -> None:
         """Test that shutdown executes after the cron has started."""
-        provider._cron_enabled = True
-
         # make sure fetch doesn't actually do anything
         with patch.object(provider, "_fetch", new=AsyncMock()):
             await provider.initialize()
@@ -161,7 +151,7 @@ class TestShutdown:
     @pytest.mark.asyncio
     async def test_shutdown_without_cron_no_errors(self, provider: FramedWidgetProvider) -> None:
         """Test that shutdown executes when cron never started."""
-        provider._cron_enabled = False
+        provider._enabled = False
 
         # make sure fetch doesn't actually do anything
         with patch.object(provider, "_fetch", new=AsyncMock()):
@@ -178,7 +168,6 @@ class TestGetWidgets:
     @pytest.mark.asyncio
     async def test_returns_widgets(self, provider: FramedWidgetProvider) -> None:
         """Test that widgets are returned."""
-        provider._cron_enabled = True
         provider._enabled = True
         provider._inject_particle = True
 
@@ -186,18 +175,6 @@ class TestGetWidgets:
 
         assert response.widgets is not None
         assert len(response.widgets) == 1
-
-    @pytest.mark.asyncio
-    async def test_returns_hard_coded_widgets(self, provider: FramedWidgetProvider) -> None:
-        """Test that hard coded widgets are returned."""
-        provider._cron_enabled = False
-        provider._enabled = True
-        provider._inject_particle = True
-
-        response = await provider.get_widgets(locale="en-US")
-
-        assert response.widgets is not None
-        assert response.widgets == FramedWidgetProvider.fake_widget_manifest()
 
     @pytest.mark.asyncio
     async def test_returns_empty_list_when_provider_disabled(
@@ -216,7 +193,6 @@ class TestGetWidgets:
         self, provider: FramedWidgetProvider
     ) -> None:
         """Crossword is appended to each response, never to the cached widgets."""
-        provider._cron_enabled = True
         provider._inject_particle = True
         provider.widgets_response = [
             FramedWidgetResponse(
@@ -242,7 +218,6 @@ class TestGetWidgets:
         self, provider: FramedWidgetProvider
     ) -> None:
         """Without inject_particle, only the cached widgets are returned."""
-        provider._cron_enabled = True
         provider._inject_particle = False
         provider.widgets_response = [
             FramedWidgetResponse(
