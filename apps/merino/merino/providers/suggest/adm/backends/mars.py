@@ -142,6 +142,8 @@ class MarsBackend:
                     index_label = f"{country}/{segment_labels.get(segment, str(segment))}"
                     self._emit_index_metrics(idx_id, index_label)
                 except Exception as e:
+                    # Rebuild from a full fetch next sync, not a 304.
+                    self.etags.pop(idx_id, None)
                     logger.warning(
                         f"Unable to build index or get icons for {idx_id}",
                         extra={"error message": f"{e}"},
@@ -282,10 +284,6 @@ class MarsBackend:
                 tags=tags,
             )
 
-            etag = response.headers.get("ETag")
-            if etag:
-                self.etags[idx_id] = etag
-
             # MARS wraps suggestions in {"suggestions": [...]}.
             # Extract the array for AmpIndexManager.build().
             try:
@@ -297,6 +295,11 @@ class MarsBackend:
                 raise MarsError(
                     f"MARS response missing 'suggestions' key for {country}/{form_factor}"
                 )
+
+            # Saved only once the body is valid, so a rejected response is refetched in full.
+            etag = response.headers.get("ETag")
+            if etag:
+                self.etags[idx_id] = etag
 
             suggestions_list = data["suggestions"]
             if not suggestions_list:
