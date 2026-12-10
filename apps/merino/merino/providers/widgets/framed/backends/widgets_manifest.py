@@ -2,7 +2,7 @@
 
 from merino.configs import settings
 
-from merino.providers.widgets.iframed.backends.protocol import (
+from merino.providers.widgets.framed.backends.protocol import (
     FramedWidgetGCS,
 )
 

@@ -7,7 +7,7 @@ import typer
 
 from merino.configs import settings
 from merino.providers.widgets import get_framed_widgets_provider, init_framed_widget_provider
-from merino.providers.widgets.iframed.backends.protocol import PromotionStatus
+from merino.providers.widgets.framed.backends.protocol import PromotionStatus
 
 # only enabled in stage while the promotion process is validated
 _promoter_enabled = settings.widgets.providers.framed.promoter_enabled

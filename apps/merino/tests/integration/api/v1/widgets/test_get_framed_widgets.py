@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 from pydantic import HttpUrl
 
 from merino.configs import settings
-from merino.providers.widgets.iframed.provider import Provider as FramedWidgetsProvider
-from merino.providers.widgets.iframed.backends.protocol import FramedWidgetResponse
+from merino.providers.widgets.framed.provider import Provider as FramedWidgetsProvider
+from merino.providers.widgets.framed.backends.protocol import FramedWidgetResponse
 
 WIDGETS_URL = "/api/v1/widgets/framed"
 _TTL = settings.widgets.providers.framed.cache_control_ttl_sec
