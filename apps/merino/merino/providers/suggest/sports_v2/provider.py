@@ -7,7 +7,11 @@ from merino.providers.suggest.base import BaseProvider, BaseSuggestion, Suggesti
 
 
 class Provider(BaseProvider):
-    """Return sports suggestions for queries that contain an intent word."""
+    """Suggestion provider for sports.
+
+    Handles queries that contain an intent word (e.g. "oilers game") and returns
+    relevant game info.
+    """
 
     def __init__(
         self,
