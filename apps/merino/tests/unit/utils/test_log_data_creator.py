@@ -29,9 +29,10 @@ from merino_common.models.suggest_logging import (
         "expected_client_variants",
         "expected_providers",
         "expected_seq",
+        "expected_client_params",
     ],
     [
-        (b"", None, None, "", "", None),
+        (b"", None, None, "", "", None, {}),
         (
             b"q=nope&sid=9aadf682-2f7a-4ad1-9976-dc30b60451d8",
             "nope",
@@ -39,11 +40,23 @@ from merino_common.models.suggest_logging import (
             "",
             "",
             None,
+            {},
         ),
-        (b"q=nope&client_variants=foo,bar", "nope", None, "foo,bar", "", None),
-        (b"q=nope&providers=testprovider", "nope", None, "", "testprovider", None),
-        (b"q=nope&seq=0", "nope", None, "", "", 0),
-        (b"q=nope&seq=hello", "nope", None, "", "", None),
+        (b"q=nope&client_variants=foo,bar", "nope", None, "foo,bar", "", None, {}),
+        (b"q=nope&providers=testprovider", "nope", None, "", "testprovider", None, {}),
+        (b"q=nope&seq=0", "nope", None, "", "", 0, {}),
+        (b"q=nope&seq=hello", "nope", None, "", "", None, {}),
+        (b"q=nope&locale=fr-CA", "nope", None, "", "", None, {"locale": "fr-CA"}),
+        (
+            b"q=nope&country=CA&region=QC,XX&city=Montreal",
+            "nope",
+            None,
+            "",
+            "",
+            None,
+            {"requested_country": "CA", "requested_region": "QC,XX", "requested_city": "Montreal"},
+        ),
+        (b"q=nope&locale=&country=&region=&city=", "nope", None, "", "", None, {}),
     ],
     ids=[
         "no_query",
@@ -52,6 +65,9 @@ from merino_common.models.suggest_logging import (
         "query_with_providers",
         "query_with_seq",
         "query_with_no_numeric_seq",
+        "query_with_locale",
+        "query_with_location_params",
+        "query_with_empty_client_params",
     ],
 )
 def test_create_suggest_log_data(
@@ -61,6 +77,7 @@ def test_create_suggest_log_data(
     expected_client_variants: str,
     expected_providers: str,
     expected_seq: int | None,
+    expected_client_params: dict[str, str],
 ) -> None:
     """Test that the create_suggest_log_data method properly constructs log data given
     different query parameters.
@@ -95,6 +112,7 @@ def test_create_suggest_log_data(
             region=location.regions[0] if location.regions else None,
             city=location.city,
             dma=location.dma,
+            **expected_client_params,
             browser=user_agent.browser,
             os_family=user_agent.os_family,
             form_factor=user_agent.form_factor,

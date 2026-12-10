@@ -46,6 +46,12 @@ class SuggestRequestParams(BaseModel):
     region: str | None = None
     city: str | None = None
     dma: int | None = None
+    # The suggest request's `locale`, `country`, `region`, and `city` query params exactly as
+    # sent (None when absent), distinct from the IP-derived location fields above.
+    locale: str | None = None
+    requested_country: str | None = None
+    requested_region: str | None = None
+    requested_city: str | None = None
     browser: str
     os_family: str
     form_factor: str
@@ -57,6 +63,13 @@ class SuggestRequestParams(BaseModel):
     def serialize_submitted_at(self, v: datetime | None, **kwargs) -> str | None:
         """Return the submission timestamp as a UTC ISO formatted str."""
         return serialize_utc_iso(v)
+
+
+# `SuggestRequestParams` fields sent to merino-fleece but kept out of the
+# `web.suggest.request` record, which has a fixed downstream schema.
+SUBMISSION_ONLY_FIELDS: frozenset[str] = frozenset(
+    {"submitted_at", "locale", "requested_country", "requested_region", "requested_city"}
+)
 
 
 class SuggestLogDataModel(BaseModel):
@@ -71,13 +84,13 @@ class SuggestLogDataModel(BaseModel):
 
     @model_serializer
     def serialize_flat(self) -> dict[str, Any]:
-        """Dump to a flat dict for backward-compatible logging output."""
+        """Dump to a flat dict for backward-compatible logging output.
+        Exclude keys that are only used for request processing.
+        """
         return {
             "sensitive": self.sensitive,
             **self.mozlog.model_dump(),
-            # `submitted_at` belongs to the search term submission path only. This record
-            # has a fixed downstream schema, and `mozlog.time` already timestamps it.
-            **self.request_params.model_dump(exclude={"submitted_at"}),
+            **self.request_params.model_dump(exclude=set(SUBMISSION_ONLY_FIELDS)),
         }
 
 

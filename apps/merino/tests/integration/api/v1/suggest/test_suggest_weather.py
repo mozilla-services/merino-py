@@ -44,7 +44,8 @@ from merino.providers.suggest.weather.provider import (
     Provider,
     Suggestion,
 )
-from tests.integration.api.v1.types import Providers
+from tests.integration.api.v1.fake_providers import FakeProviderFactory
+from tests.integration.api.v1.types import Providers, SetupProvidersFixture
 from tests.types import FilterCaplogFixture
 
 DEFAULT_SUGGESTIONS_RESPONSE_TTL_SEC = 300
@@ -511,6 +512,40 @@ async def test_suggest_weather_with_incomplete_city_region_country_params(
     )
 
 
+@pytest.mark.parametrize(
+    "location_params",
+    ["&country=CA", "&city=Montreal&country=CA", "&city=Montreal&region=QC"],
+    ids=["country_only", "missing_region", "missing_country"],
+)
+@pytest.mark.parametrize(
+    "providers_param",
+    ["weather,sponsored", "default"],
+    ids=["weather_listed_with_other", "weather_via_default"],
+)
+def test_suggest_weather_mixed_with_other_providers_requires_complete_triple(
+    client: TestClient,
+    providers: Providers,
+    setup_providers: SetupProvidersFixture,
+    location_params: str,
+    providers_param: str,
+) -> None:
+    """Test that an incomplete `city`/`region`/`country` triple returns a 400 whenever the
+    weather provider is requested, even alongside other providers.
+    """
+    setup_providers({**providers, "sponsored": FakeProviderFactory.sponsored()})
+
+    response = client.get(
+        f"/api/v1/suggest?q=weather&providers={providers_param}&request_type=weather"
+        f"{location_params}"
+    )
+
+    assert response.status_code == 400
+    assert (
+        response.json()["detail"]
+        == "Invalid query parameters: `city`, `region`, and `country` are either all present or all omitted."
+    )
+
+
 @pytest.mark.asyncio
 async def test_suggest_weather_with_custom_location(
     client: TestClient,
@@ -568,6 +603,9 @@ async def test_suggest_weather_with_custom_location(
             geolocation=expected_geolocation,
             request_type="weather",
             languages=["en-US"],
+            country="US",
+            region="MA",
+            city="Boston",
             user_agent=UserAgent(browser="Other", form_factor="other", os_family="other"),
             source="newtab",
         )
@@ -631,6 +669,9 @@ async def test_suggest_weather_with_custom_location_with_admin_codes(
             geolocation=expected_geolocation,
             request_type="weather",
             languages=["en-US"],
+            country="US",
+            region="MA,AA",
+            city="Boston",
             user_agent=UserAgent(browser="Other", form_factor="other", os_family="other"),
             source="newtab",
         )

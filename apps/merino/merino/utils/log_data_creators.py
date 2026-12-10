@@ -45,11 +45,16 @@ def create_suggest_log_data(
             ),
             client_variants=request.query_params.get("client_variants", ""),
             requested_providers=request.query_params.get("providers", ""),
-            # Location Data
+            # Location Data, derived from the client IP
             country=location.country,
             region=location.regions[0] if location.regions else None,
             city=location.city,
             dma=location.dma,
+            # Location data, passed by client query params
+            locale=request.query_params.get("locale") or None,
+            requested_country=request.query_params.get("country") or None,
+            requested_region=request.query_params.get("region") or None,
+            requested_city=request.query_params.get("city") or None,
             # User Agent Data
             browser=user_agent.browser,
             os_family=user_agent.os_family,
