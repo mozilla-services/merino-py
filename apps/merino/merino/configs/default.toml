@@ -1505,6 +1505,12 @@ enabled = true
 # Whether or not the cron to monitor GCS buckets is enabled. Disabed by default.
 cron_enabled = false
 
+# MERINO_WIDGETS__PROVIDERS__FRAMED__PROMOTER_ENABLED
+# Whether or not the promoter job promotes framed widget releases from quarantine buckets.
+# When disabled, the job exits without doing anything. Disabled by default, and enabled
+# only in stage while the promotion process is validated.
+promoter_enabled = false
+
 # MERINO_WIDGETS__PROVIDERS__FRAMED__INJECT_PARTICLE
 # Whether or not to force the Particle widget into the API response.
 # Needs to be true for all environments except testing until Particle is

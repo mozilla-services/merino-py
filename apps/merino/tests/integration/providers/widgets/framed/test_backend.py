@@ -13,7 +13,7 @@ from pydantic import HttpUrl
 from aiohttp import ClientResponseError
 from gcloud.aio.storage import Storage
 from google.cloud.storage import Bucket, Client
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from typing import Generator
 
 from merino.providers.widgets.iframed.backends.framed import FramedWidgetsBackend
@@ -184,14 +184,14 @@ class TestGetBucketFolders:
             assert folder.strip("/") in expected_folders
 
 
-class TestGetLatestSemverFromQuarantineBuckets:
-    """Tests against the get_latest_semver_from_quarantine_buckets function."""
+class TestPromoteWidgetsLatestRelease:
+    """Tests that promote_widgets looks up the latest release from each quarantine bucket."""
 
     @pytest.mark.asyncio
-    async def test_returns_latest_semver_from_quarantine_bucket(
+    async def test_processes_latest_semver_from_quarantine_bucket(
         self, backend: FramedWidgetsBackend
     ) -> None:
-        """Verify the highest semver is returned for widgets with a quarantine bucket."""
+        """Verify the highest semver is processed for widgets with a quarantine bucket."""
         backend.widgets_manifest.append(
             FramedWidgetGCS(
                 bucket_name="public-bucket",
@@ -203,16 +203,21 @@ class TestGetLatestSemverFromQuarantineBuckets:
             )
         )
 
-        result = await backend.get_latest_semver_from_quarantine_buckets()
+        with patch.object(
+            backend, "_process_release", new=AsyncMock(return_value="skipped")
+        ) as process:
+            result = await backend.promote_widgets()
 
         # the "test" widget has no quarantine bucket, so it is skipped
-        assert result == {"test-quarantine": "1.4.0"}
+        assert result == {"test-quarantine": "skipped"}
+        process.assert_awaited_once()
+        assert process.await_args.args[1] == "1.4.0"
 
     @pytest.mark.asyncio
-    async def test_returns_none_and_logs_to_sentry_when_bucket_lookup_fails(
+    async def test_error_and_logs_to_sentry_when_bucket_lookup_fails(
         self, backend: FramedWidgetsBackend
     ) -> None:
-        """Verify a missing quarantine bucket maps to None and is reported to Sentry."""
+        """Verify a missing quarantine bucket is an error and is reported to Sentry."""
         backend.widgets_manifest.append(
             FramedWidgetGCS(
                 bucket_name="public-bucket",
@@ -224,12 +229,16 @@ class TestGetLatestSemverFromQuarantineBuckets:
             )
         )
 
-        with patch(
-            "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_exception"
-        ) as mock_capture_exception:
-            result = await backend.get_latest_semver_from_quarantine_buckets()
+        with (
+            patch.object(backend, "_process_release", new=AsyncMock()) as process,
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_exception"
+            ) as mock_capture_exception,
+        ):
+            result = await backend.promote_widgets()
 
-        assert result == {"test-quarantine": None}
+        assert result == {"test-quarantine": "error"}
+        process.assert_not_called()
         mock_capture_exception.assert_called_once()
 
 

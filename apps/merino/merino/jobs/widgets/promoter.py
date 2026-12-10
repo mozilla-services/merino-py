@@ -5,9 +5,12 @@ import logging
 
 import typer
 
+from merino.configs import settings
 from merino.providers.widgets import get_framed_widgets_provider, init_framed_widget_provider
 from merino.providers.widgets.iframed.backends.protocol import PromotionStatus
 
+# only enabled in stage while the promotion process is validated
+_promoter_enabled = settings.widgets.providers.framed.promoter_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +33,12 @@ async def _framed_widget_promote_job() -> dict[str, PromotionStatus] | None:  # 
 
 
 @cli.command("promote")
-def promote():  # pragma: no cover
+def promote() -> None:  # pragma: no cover
     """CLI entry point for promoting framed widgets."""
+    # exit before initializing the provider, so nothing is set up when promotion is disabled
+    if not _promoter_enabled:
+        return
+
     logger.info("Initializing framed widget provider and running promote.")
     promotion_results = asyncio.run(_framed_widget_promote_job())
 
