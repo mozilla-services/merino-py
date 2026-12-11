@@ -58,6 +58,17 @@ $ moon run :test merino:diff-coverage
 $ moon run merino:docker-build
 ```
 
+### Pre-commit hooks
+
+The repository uses [pre-commit](https://pre-commit.com) to run checks before each commit.
+The hooks are defined in `.pre-commit-config.yaml`. Install pre-commit once, then enable
+the hooks in your clone:
+
+```shell
+$ uv tool install pre-commit
+$ pre-commit install
+```
+
 ### Local development helpers
 
 ```shell
