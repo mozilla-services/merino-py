@@ -10,6 +10,7 @@ from merino.providers.suggest.yelp.backends.protocol import YelpBusinessDetails
 from merino.providers.suggest.sports.backends.sportsdata.protocol import (
     SportEventDetails,
 )
+from merino.providers.suggest.sports_v2.backends.protocol import SportsResponse
 
 
 class AmoDetails(BaseModel):
@@ -79,5 +80,5 @@ class CustomDetails(BaseModel, arbitrary_types_allowed=False):
     weather: WeatherDetails | None = None
     polygon: PolygonDetails | None = None
     yelp: YelpDetails | None = None
-    sports: SportEventDetails | None = None
+    sports: SportEventDetails | SportsResponse | None = None
     flightaware: FlightAwareDetails | None = None
