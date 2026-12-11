@@ -16,6 +16,7 @@ from merino.middleware.geolocation import Location
 from merino.middleware.user_agent import UserAgent
 from merino.providers.suggest.adm.backends.protocol import (
     FormFactor,
+    SegmentKey,
     EngagementData,
     KeywordEntry,
     KeywordMetrics,
@@ -46,7 +47,9 @@ async def test_initialize(adm: Provider) -> None:
     """Test for the initialize() method of the adM provider."""
     await adm.initialize()
 
-    assert adm.suggestion_content.index_manager.stats(f"US/({FormFactor.DESKTOP.value},)") == {
+    assert adm.suggestion_content.index_manager.stats(
+        str(SegmentKey("US", FormFactor.DESKTOP))
+    ) == {
         "keyword_index_size": 5,
         "suggestions_count": 1,
         "icons_count": 1,
@@ -56,7 +59,7 @@ async def test_initialize(adm: Provider) -> None:
         "fuzzy_keywords_count": 2,
         "fuzzy_delete_index_size": 39,
     }
-    assert adm.suggestion_content.index_manager.stats(f"DE/({FormFactor.PHONE.value},)") == {
+    assert adm.suggestion_content.index_manager.stats(str(SegmentKey("DE", FormFactor.PHONE))) == {
         "keyword_index_size": 7,
         "advertisers_count": 1,
         "icons_count": 1,
@@ -80,7 +83,9 @@ async def test_full_keywords_returns_indexed_full_keywords(adm: Provider) -> Non
     await adm.initialize()
 
     assert sorted(
-        adm.suggestion_content.index_manager.full_keywords(f"US/({FormFactor.DESKTOP.value},)")
+        adm.suggestion_content.index_manager.full_keywords(
+            str(SegmentKey("US", FormFactor.DESKTOP))
+        )
     ) == ["firefox accounts", "mozilla firefox accounts"]
 
 
@@ -93,7 +98,7 @@ async def test_fuzzy_rescues_single_typo(adm: Provider) -> None:
     the result `matched_via == "fuzzy"`.
     """
     await adm.initialize()
-    idx_id = f"US/({FormFactor.DESKTOP.value},)"
+    idx_id = str(SegmentKey("US", FormFactor.DESKTOP))
     index_manager = adm.suggestion_content.index_manager
 
     # fuzzy off: the typo is not a prefix of any keyword -> no match

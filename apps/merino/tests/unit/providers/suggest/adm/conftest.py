@@ -20,7 +20,7 @@ from merino.providers.suggest.adm.backends.protocol import (
     KeywordMetrics,
     SuggestionContent,
 )
-from merino.providers.suggest.adm.backends.protocol import FormFactor
+from merino.providers.suggest.adm.backends.protocol import FormFactor, SegmentKey
 from merino.providers.suggest.adm.provider import Provider
 
 
@@ -287,7 +287,7 @@ def fixture_backend_mock_no_custom_details(
     backend_mock: Any = mocker.AsyncMock(spec=AdmBackend)
     index_manager = AmpIndexManager()  # type: ignore[no-untyped-call]
     index_manager.build(
-        f"US/({FormFactor.DESKTOP.value},)", rs_attachment_raw_no_custom_details_values
+        str(SegmentKey("US", FormFactor.DESKTOP)), rs_attachment_raw_no_custom_details_values
     )
     backend_mock.fetch.return_value = SuggestionContent(
         index_manager=index_manager,
@@ -367,8 +367,8 @@ def fixture_backend_mock(
     """Create an AdmBackend mock object for test."""
     backend_mock: Any = mocker.AsyncMock(spec=AdmBackend)
     index_manager = AmpIndexManager()  # type: ignore[no-untyped-call]
-    index_manager.build(f"US/({FormFactor.DESKTOP.value},)", rs_attachment_raw_us)
-    index_manager.build(f"DE/({FormFactor.PHONE.value},)", rs_attachment_raw_de)
+    index_manager.build(str(SegmentKey("US", FormFactor.DESKTOP)), rs_attachment_raw_us)
+    index_manager.build(str(SegmentKey("DE", FormFactor.PHONE)), rs_attachment_raw_de)
     backend_mock.fetch.return_value = SuggestionContent(
         index_manager=index_manager,
         icons={"01": "attachment-host/main-workspace/quicksuggest/icon-01"},
@@ -381,7 +381,7 @@ def fixture_thompson_backend_mock(mocker: MockerFixture, rs_attachment_raw_thomp
     """Create an AdmBackend mock object with Thompson Suggestions for test."""
     backend_mock: Any = mocker.AsyncMock(spec=AdmBackend)
     index_manager = AmpIndexManager()  # type: ignore[no-untyped-call]
-    index_manager.build(f"US/({FormFactor.DESKTOP.value},)", rs_attachment_raw_thompson)
+    index_manager.build(str(SegmentKey("US", FormFactor.DESKTOP)), rs_attachment_raw_thompson)
     backend_mock.fetch.return_value = SuggestionContent(
         index_manager=index_manager,
         icons={"01": "attachment-host/main-workspace/quicksuggest/icon-01"},
@@ -400,7 +400,7 @@ def fixture_backend_mock_top_pick(mocker: MockerFixture, rs_attachment_raw_top_p
     """AdmBackend mock whose attachment carries a `top_pick_prefix`."""
     backend_mock: Any = mocker.AsyncMock(spec=AdmBackend)
     index_manager = AmpIndexManager()  # type: ignore[no-untyped-call]
-    index_manager.build(f"US/({FormFactor.DESKTOP.value},)", rs_attachment_raw_top_pick)
+    index_manager.build(str(SegmentKey("US", FormFactor.DESKTOP)), rs_attachment_raw_top_pick)
     backend_mock.fetch.return_value = SuggestionContent(
         index_manager=index_manager,
         icons={"01": "attachment-host/main-workspace/quicksuggest/icon-01"},
@@ -421,7 +421,7 @@ def fixture_backend_mock_score(mocker: MockerFixture, rs_attachment_raw_score: s
     """AdmBackend mock whose attachment records carry various `score` values."""
     backend_mock: Any = mocker.AsyncMock(spec=AdmBackend)
     index_manager = AmpIndexManager()  # type: ignore[no-untyped-call]
-    index_manager.build(f"US/({FormFactor.DESKTOP.value},)", rs_attachment_raw_score)
+    index_manager.build(str(SegmentKey("US", FormFactor.DESKTOP)), rs_attachment_raw_score)
     backend_mock.fetch.return_value = SuggestionContent(
         index_manager=index_manager,
         icons={"01": "attachment-host/main-workspace/quicksuggest/icon-01"},

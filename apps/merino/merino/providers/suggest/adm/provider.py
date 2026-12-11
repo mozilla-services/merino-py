@@ -17,6 +17,7 @@ from merino.optimizers.thompson import ThompsonSampler
 from merino.providers.suggest.adm.backends.protocol import (
     EngagementData,
     FormFactor,
+    SegmentKey,
 )
 from merino.utils.gcs.engagement.filemanager import (
     EngagementFilemanager,
@@ -59,10 +60,10 @@ class MatchType(str, Enum):
 # Used whenever the `icon` field is missing from the suggestion payload.
 MISSING_ICON_ID: Final = "-1"
 FORM_FACTORS_FALLBACK_MAPPING = {
-    "other": FormFactor.DESKTOP.value,
-    "tablet": FormFactor.PHONE.value,
-    "desktop": FormFactor.DESKTOP.value,
-    "phone": FormFactor.PHONE.value,
+    "other": FormFactor.DESKTOP,
+    "tablet": FormFactor.PHONE,
+    "desktop": FormFactor.DESKTOP,
+    "phone": FormFactor.PHONE,
 }
 
 FALLBACK_FORM_FACTOR: str = "other"
@@ -367,8 +368,9 @@ class Provider(BaseProvider):
         form_factor = form_factor or FALLBACK_FORM_FACTOR
         country = country or FALLBACK_COUNTRY_CODE
 
-        segment = (FORM_FACTORS_FALLBACK_MAPPING.get(form_factor, FormFactor.DESKTOP.value),)
-        idx_id = f"{country}/{segment}"
+        idx_id = str(
+            SegmentKey(country, FORM_FACTORS_FALLBACK_MAPPING.get(form_factor, FormFactor.DESKTOP))
+        )
         if (
             self.suggestion_content.index_manager.has(idx_id)
             and (suggestions := self._query_index(idx_id, q, AMP_FUZZY_ENABLED))
