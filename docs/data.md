@@ -123,6 +123,15 @@ log inspection interfaces.
   - `form_factor` - Parsed from the user agent. One of "desktop", "phone",
     "tablet", or "other".
 
+## Traces
+
+The OpenTelemetry auto-instrumentation makes spans for each request and for
+calls through httpx, Redis and the Elasticsearch client. List each custom span
+here, with its `merino.*` attributes. See
+[Tracing and OpenTelemetry Metrics](./dev/tracing-and-otel-metrics.md).
+
+There are no custom spans yet.
+
 ## Metrics
 
 > [!NOTE]
