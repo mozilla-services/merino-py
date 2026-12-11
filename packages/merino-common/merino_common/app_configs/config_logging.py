@@ -28,8 +28,10 @@ def configure_logging(
     match log_format:
         case "mozlog":
             handler = ["console-mozlog"]
+            uvicorn_error_handler = ["uvicorn-error-mozlog"]
         case "pretty":
             handler = ["console-pretty"]
+            uvicorn_error_handler = ["uvicorn-error-handler"]
         case _:
             raise ValueError(
                 f"Invalid log format: {log_format}. Should either be 'mozlog' or 'pretty'."
@@ -62,11 +64,24 @@ def configure_logging(
                     "class": "rich.logging.RichHandler",
                     "formatter": "json",
                 },
+                # Plain-text traceback on stderr. Only used for the local "pretty" format,
+                # where a readable traceback matters more than structure.
                 "uvicorn-error-handler": {
                     "level": "ERROR",
                     "class": "logging.StreamHandler",
                     "formatter": "text",
                     "stream": sys.stderr,
+                },
+                # Uncaught request exceptions as one structured entry. A plain-text
+                # traceback is multi-line, and GKE turns every stderr line into its own
+                # log entry; the JSON formatter keeps the whole traceback in one
+                # `Fields.traceback` string. Fixed at ERROR so a higher global `level`
+                # can never silence these.
+                "uvicorn-error-mozlog": {
+                    "level": "ERROR",
+                    "class": "logging.StreamHandler",
+                    "formatter": "json",
+                    "stream": sys.stdout,
                 },
             },
             "loggers": {
@@ -98,7 +113,7 @@ def configure_logging(
                     "propagate": can_propagate,
                 },
                 "uvicorn.error": {
-                    "handlers": ["uvicorn-error-handler"],
+                    "handlers": uvicorn_error_handler,
                     "level": "ERROR",
                     "propagate": False,
                 },
