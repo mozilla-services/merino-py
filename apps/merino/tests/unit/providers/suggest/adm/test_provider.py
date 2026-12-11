@@ -757,6 +757,29 @@ async def test_fetch_refreshes_normalization_terms(mocker: MockerFixture, adm: P
 
 
 @pytest.mark.asyncio
+async def test_refresh_excludes_client_variant_terms_from_normalization(
+    mocker: MockerFixture, adm: Provider, rs_attachment_raw_de: str
+) -> None:
+    """Keywords only a client-variant index has are not fed to the pipeline."""
+    mock_pipeline = mocker.MagicMock()
+    mocker.patch("merino.providers.suggest.adm.provider.get_pipeline", return_value=mock_pipeline)
+    mocker.patch(
+        "merino.providers.suggest.adm.provider.NORMALIZATION_PROVIDERS", frozenset({"adm"})
+    )
+    await adm._fetch()
+    variant_attachment = rs_attachment_raw_de.replace("firefox accounts de", "variant only")
+    adm.suggestion_content.index_manager.build(
+        f"US/({FormFactor.DESKTOP.value},)/test-variant", variant_attachment
+    )
+
+    adm._refresh_normalization_terms()
+
+    terms = mock_pipeline.update_mars_terms.call_args.args[0]
+    assert "firefox accounts" in terms
+    assert not any("variant only" in term for term in terms)
+
+
+@pytest.mark.asyncio
 async def test_fetch_skips_normalization_when_adm_not_enabled(
     mocker: MockerFixture, adm: Provider
 ) -> None:

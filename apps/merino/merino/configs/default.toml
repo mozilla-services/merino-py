@@ -234,6 +234,11 @@ countries = ["US"]
 # Form factors to fetch suggestions for from the MARS API.
 form_factors = ["desktop"]
 
+# MERINO_MARS__CLIENT_VARIANTS
+# Client variants to fetch suggestions for from the MARS API, per country and form factor.
+# The default variant is always fetched and is not listed here.
+client_variants = []
+
 [default.fleece]
 # MERINO_FLEECE__URL_BASE
 # Base URL of the merino-fleece service. Empty by default.
