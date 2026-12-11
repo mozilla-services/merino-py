@@ -41,13 +41,11 @@ tasks:
 
   install-tools:
     description: Install mdbook and mdbook-mermaid, at the versions CI downloads
-    command:
-      - cargo
-      - install
-      - --locked
-      - mdbook@0.4.24
-      - mdbook-mermaid@0.12.6
+    script: >-
+      cargo install --locked mdbook@0.4.24 mdbook-mermaid@0.12.6 &&
+      mdbook-mermaid install ./
     toolchains: system
     options:
       cache: false
       runInCI: false
+      runFromWorkspaceRoot: true
