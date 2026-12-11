@@ -226,6 +226,111 @@ async def test_query_fuzzy_disabled_by_kill_switch(
     assert res == []
 
 
+@pytest.mark.parametrize(
+    ("query", "supports_redirect_ads", "expected_count"),
+    [
+        ("firefox", False, 0),
+        ("firefox", True, 1),
+        ("firefox accountz", False, 0),
+        ("firefox accountz", True, 1),
+    ],
+    ids=[
+        "exact-unsupported-dropped",
+        "exact-supported-served",
+        "fuzzy-unsupported-dropped",
+        "fuzzy-supported-served",
+    ],
+)
+@pytest.mark.asyncio
+async def test_query_blocked_redirects_served_only_when_supported(
+    srequest: SuggestionRequestFixture,
+    adm_blocked_redirects: Provider,
+    query: str,
+    supports_redirect_ads: bool,
+    expected_count: int,
+) -> None:
+    """A flagged suggestion is served only to clients that send `supports_redirect_ads`."""
+    await adm_blocked_redirects.initialize()
+    user_agent = UserAgent(form_factor="desktop", browser="firefox", os_family="macos")
+    geolocation = Location(country="US")
+
+    request = srequest(query, geolocation, user_agent)
+    request.supports_redirect_ads = supports_redirect_ads
+
+    res = await adm_blocked_redirects.query(request)
+
+    assert len(res) == expected_count
+
+
+@pytest.mark.parametrize("supports_redirect_ads", [False, True], ids=["unsupported", "supported"])
+@pytest.mark.asyncio
+async def test_query_unflagged_served_regardless_of_support(
+    srequest: SuggestionRequestFixture,
+    adm: Provider,
+    statsd_mock: Any,
+    supports_redirect_ads: bool,
+) -> None:
+    """A suggestion without the flag is served whatever the client supports."""
+    await adm.initialize()
+    user_agent = UserAgent(form_factor="desktop", browser="firefox", os_family="macos")
+    geolocation = Location(country="US")
+
+    request = srequest("firefox", geolocation, user_agent)
+    request.supports_redirect_ads = supports_redirect_ads
+
+    res = await adm.query(request)
+
+    assert len(res) == 1
+    statsd_mock.increment.assert_called_once_with(
+        "providers.adm.served", tags={"match_type": "exact_prefix"}
+    )
+
+
+@pytest.mark.parametrize("query", ["firefox", "firefox accountz"], ids=["exact", "fuzzy"])
+@pytest.mark.asyncio
+async def test_blocked_redirects_filtered_metric_emitted_on_drop(
+    srequest: SuggestionRequestFixture,
+    adm_blocked_redirects: Provider,
+    statsd_mock: Any,
+    query: str,
+) -> None:
+    """The `blocked_redirects.filtered` counter is the only metric emitted when a flagged
+    suggestion is dropped.
+    """
+    await adm_blocked_redirects.initialize()
+    user_agent = UserAgent(form_factor="desktop", browser="firefox", os_family="macos")
+    geolocation = Location(country="US")
+
+    await adm_blocked_redirects.query(srequest(query, geolocation, user_agent))
+
+    statsd_mock.increment.assert_called_once_with(
+        "providers.adm.blocked_redirects.filtered", value=1
+    )
+
+
+@pytest.mark.asyncio
+async def test_blocked_redirects_filtered_metric_not_emitted(
+    srequest: SuggestionRequestFixture,
+    adm_blocked_redirects: Provider,
+    statsd_mock: Any,
+) -> None:
+    """The `blocked_redirects.filtered` counter is not emitted when the client supports
+    redirect ads.
+    """
+    await adm_blocked_redirects.initialize()
+    user_agent = UserAgent(form_factor="desktop", browser="firefox", os_family="macos")
+    geolocation = Location(country="US")
+
+    request = srequest("firefox", geolocation, user_agent)
+    request.supports_redirect_ads = True
+
+    await adm_blocked_redirects.query(request)
+
+    statsd_mock.increment.assert_called_once_with(
+        "providers.adm.served", tags={"match_type": "exact_prefix"}
+    )
+
+
 @pytest.mark.asyncio
 async def test_engagement_lookup_uses_engagement_query(
     srequest: SuggestionRequestFixture,

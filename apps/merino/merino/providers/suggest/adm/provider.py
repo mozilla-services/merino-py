@@ -330,13 +330,29 @@ class Provider(BaseProvider):
 
         return suggestions[0] if suggestions else None
 
-    def _query_index(self, idx_id: str, query: str, fuzzy: bool) -> list[PyAmpResult]:
+    def _query_index(
+        self, idx_id: str, query: str, fuzzy: bool, supports_redirect_ads: bool
+    ) -> list[PyAmpResult]:
         """Query the AMP index; on the fuzzy arm, drop guardrail-failing fuzzy candidates.
 
         Exact/prefix results pass through unchanged. Fuzzy candidates (only produced on
         an exact miss when ``fuzzy`` is set) are filtered through the guardrails.
+
+        Before that, candidates flagged ``destination_url_has_blocked_redirects`` are
+        dropped unless ``supports_redirect_ads`` is set.
         """
         suggestions = self.suggestion_content.index_manager.query(idx_id, query, fuzzy=fuzzy)
+        if not supports_redirect_ads:
+            eligible = [
+                suggestion
+                for suggestion in suggestions
+                if not suggestion.destination_url_has_blocked_redirects
+            ]
+            if filtered_count := len(suggestions) - len(eligible):
+                self.metrics_client.increment(
+                    "providers.adm.blocked_redirects.filtered", value=filtered_count
+                )
+            suggestions = eligible
         if not fuzzy or not suggestions or suggestions[0].matched_via != "fuzzy":
             return suggestions
 
@@ -371,7 +387,11 @@ class Provider(BaseProvider):
         idx_id = f"{country}/{segment}"
         if (
             self.suggestion_content.index_manager.has(idx_id)
-            and (suggestions := self._query_index(idx_id, q, AMP_FUZZY_ENABLED))
+            and (
+                suggestions := self._query_index(
+                    idx_id, q, AMP_FUZZY_ENABLED, srequest.supports_redirect_ads
+                )
+            )
             and (res := self._select(suggestions, engagement_query))
         ):
             is_sponsored = res.iab_category == IABCategory.SHOPPING

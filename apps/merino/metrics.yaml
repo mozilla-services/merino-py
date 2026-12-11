@@ -274,6 +274,17 @@ suggest/adm:
       The "api/v1/suggest" API endpoint.
     alert_policy: []
 
+  providers_adm_blocked_redirects_filtered:
+    description: |
+      A counter for ADM suggestions dropped because their destination URL has
+      blocked redirects and the request did not set `supports_redirect_ads`.
+      Incremented by the number of suggestions dropped for the query.
+    type: counter
+    labels: []
+    scope: |
+      The "api/v1/suggest" API endpoint.
+    alert_policy: []
+
 suggest/mars:
   mars_fetch:
     description: |

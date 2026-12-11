@@ -130,6 +130,7 @@ async def suggest(
     request_type: Annotated[
         str | None, Query(pattern="^(location|weather|ticker_search)$")
     ] = None,
+    supports_redirect_ads: bool = False,
 ) -> Response:
     """Query Merino for suggestions.
 
@@ -173,6 +174,9 @@ async def suggest(
         to weather suggestions. For the Polygon provider with `source=newtab`, the
         "ticker_search" request type searches tickers by symbol or company name and returns
         candidate matches instead of prices.
+    - `supports_redirect_ads`: [Optional] Whether the client can show sponsored suggestions
+        whose destination URL redirects through domains that ad blockers block. Defaults to
+        `false`, in which case the AdM provider does not return those suggestions.
 
     **Headers:**
 
@@ -300,6 +304,7 @@ async def suggest(
             source=source,
             is_soft_pii=is_soft_pii,
             client_variants=client_variants_list,
+            supports_redirect_ads=supports_redirect_ads,
         )
         p.validate(srequest)
         query_timeouts.append(p.query_timeout_sec_for(srequest))
