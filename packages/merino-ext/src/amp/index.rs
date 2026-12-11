@@ -25,6 +25,7 @@ struct AmpSuggestion {
     header_text: Option<String>,
     suggestion_id: Option<String>,
     top_pick_prefix: Option<String>,
+    destination_url_has_blocked_redirects: bool,
 }
 
 pub struct BTreeAmpIndex {
@@ -101,6 +102,7 @@ impl AmpIndexer for BTreeAmpIndex {
                 header_text: amp.header_text.clone(),
                 suggestion_id: amp.suggestion_id.clone(),
                 top_pick_prefix: amp.top_pick_prefix.clone(),
+                destination_url_has_blocked_redirects: amp.destination_url_has_blocked_redirects,
             });
 
             // Collapse each chain on keyword partials
@@ -209,6 +211,7 @@ impl BTreeAmpIndex {
             header_text: sugg.header_text.clone(),
             suggestion_id: sugg.suggestion_id.clone(),
             top_pick_prefix: sugg.top_pick_prefix.clone(),
+            destination_url_has_blocked_redirects: sugg.destination_url_has_blocked_redirects,
         });
         Ok(())
     }
@@ -277,6 +280,7 @@ mod test {
             header_text: Some("Los pollos hermanos header text".to_string()),
             suggestion_id: Some("d290f1ee-6c54-4b01-90e6-d701748f0851".to_string()),
             top_pick_prefix: None,
+            destination_url_has_blocked_redirects: false,
         }
     }
 
@@ -302,6 +306,10 @@ mod test {
         assert_eq!(suggestion.header_text, amp.header_text);
         assert_eq!(suggestion.suggestion_id, amp.suggestion_id);
         assert_eq!(suggestion.top_pick_prefix, amp.top_pick_prefix);
+        assert_eq!(
+            suggestion.destination_url_has_blocked_redirects,
+            amp.destination_url_has_blocked_redirects
+        );
     }
 
     #[test]
@@ -343,6 +351,18 @@ mod test {
         let result = index.query("los pollos hermanos").unwrap();
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].top_pick_prefix, Some("los".to_string()));
+    }
+
+    #[test]
+    fn test_build_and_query_with_blocked_redirects() {
+        let mut amp = test_amp_fixture();
+        amp.destination_url_has_blocked_redirects = true;
+        let mut index = BTreeAmpIndex::new();
+        index.build(std::slice::from_ref(&amp)).unwrap();
+
+        let result = index.query("los pollos hermanos").unwrap();
+        assert_eq!(result.len(), 1);
+        assert!(result[0].destination_url_has_blocked_redirects);
     }
 
     #[test]
@@ -460,6 +480,7 @@ mod test {
             header_text: amp.header_text.clone(),
             suggestion_id: amp.suggestion_id.clone(),
             top_pick_prefix: None,
+            destination_url_has_blocked_redirects: amp.destination_url_has_blocked_redirects,
         };
 
         assert_eq!(results[0], expected);

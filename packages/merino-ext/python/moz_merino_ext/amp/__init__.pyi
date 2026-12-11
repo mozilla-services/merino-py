@@ -13,6 +13,7 @@ class PyAmpResult:
     header_text: str | None
     suggestion_id: str | None
     top_pick_prefix: str | None
+    destination_url_has_blocked_redirects: bool
     matched_via: str
 
     def __init__(
@@ -31,6 +32,7 @@ class PyAmpResult:
         header_text: str | None = None,
         suggestion_id: str | None = None,
         top_pick_prefix: str | None = None,
+        destination_url_has_blocked_redirects: bool = False,
         matched_via: str = "exact",
     ): ...
     @property
@@ -61,6 +63,8 @@ class PyAmpResult:
     def suggestion_id(self) -> str | None: ...
     @property
     def top_pick_prefix(self) -> str | None: ...
+    @property
+    def destination_url_has_blocked_redirects(self) -> bool: ...
     @property
     def matched_via(self) -> str: ...
 
