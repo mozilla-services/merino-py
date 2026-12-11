@@ -282,6 +282,59 @@ async def test_fetch_partial_update(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.Response(
+            status_code=404, request=httpx.Request(method="GET", url="http://test-mars-api/data")
+        ),
+        httpx.ConnectError("Connection refused"),
+    ],
+    ids=["not_found", "connection_error"],
+)
+async def test_fetch_skips_failed_segment(
+    mocker: MockerFixture,
+    mars_backend: MarsBackend,
+    suggestion_response: httpx.Response,
+    failure: httpx.Response | httpx.ConnectError,
+) -> None:
+    """A segment that fails to load does not stop the other segments from loading."""
+    mocker.patch(
+        "merino.providers.suggest.adm.backends.mars.settings.mars.countries", ["US", "DE"]
+    )
+    mocker.patch.object(httpx.AsyncClient, "get", side_effect=[suggestion_response, failure])
+
+    suggestion_content = await mars_backend.fetch()
+
+    assert suggestion_content.index_manager.has(DEFAULT_IDX_ID)
+    assert not suggestion_content.index_manager.has(f"DE/{DEFAULT_SEGMENT}")
+    assert ICON_URL in suggestion_content.icons
+
+
+@pytest.mark.asyncio
+async def test_fetch_keeps_last_index_of_failed_segment(
+    mocker: MockerFixture,
+    mars_backend: MarsBackend,
+    suggestion_response: httpx.Response,
+) -> None:
+    """A segment that fails on a resync keeps serving the index it last loaded."""
+    mocker.patch.object(httpx.AsyncClient, "get", return_value=suggestion_response)
+    await mars_backend.fetch()
+    mocker.patch(
+        "merino.providers.suggest.adm.backends.mars.settings.mars.countries", ["US", "DE"]
+    )
+    not_found = httpx.Response(
+        status_code=404, request=httpx.Request(method="GET", url="http://test-mars-api/data")
+    )
+    mocker.patch.object(httpx.AsyncClient, "get", side_effect=[not_found, suggestion_response])
+
+    suggestion_content = await mars_backend.fetch()
+
+    assert suggestion_content.index_manager.has(DEFAULT_IDX_ID)
+    assert suggestion_content.index_manager.has(f"DE/{DEFAULT_SEGMENT}")
+
+
+@pytest.mark.asyncio
 async def test_fetch_with_index_build_fail(
     caplog: LogCaptureFixture,
     filter_caplog: FilterCaplogFixture,
@@ -306,6 +359,44 @@ async def test_fetch_with_index_build_fail(
     records = filter_caplog(caplog.records, "merino.providers.suggest.adm.backends.mars")
     assert len(records) == 1
     assert records[0].__dict__["error message"] == "Build Index Error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rejection", ["invalid_body", "index_build_failure"])
+async def test_fetch_refetches_rejected_data(
+    mocker: MockerFixture,
+    mars_backend: MarsBackend,
+    suggestion_response: httpx.Response,
+    rejection: str,
+) -> None:
+    """Data that never becomes an index keeps no ETag, so the next sync fetches it again
+    rather than getting a 304 that would leave the segment without an index.
+    """
+    if rejection == "invalid_body":
+        invalid_body = httpx.Response(
+            status_code=200,
+            text=json.dumps({"data": []}),
+            headers={"ETag": '"etag-v1"', "Content-Type": "application/json"},
+            request=httpx.Request(method="GET", url="http://test-mars-api/data"),
+        )
+        mocker.patch.object(httpx.AsyncClient, "get", return_value=invalid_body)
+        with pytest.raises(BackendError):
+            await mars_backend.fetch()
+    else:
+        mocker.patch.object(httpx.AsyncClient, "get", return_value=suggestion_response)
+        build_mock = mocker.patch.object(
+            moz_merino_ext.amp.AmpIndexManager, "build", side_effect=Exception("Build error")
+        )
+        await mars_backend.fetch()
+        mocker.stop(build_mock)
+
+    get_mock = mocker.patch.object(httpx.AsyncClient, "get", return_value=suggestion_response)
+
+    suggestion_content = await mars_backend.fetch()
+
+    assert "If-None-Match" not in get_mock.call_args.kwargs["headers"]
+    assert suggestion_content.index_manager.has(DEFAULT_IDX_ID)
+    assert mars_backend.etags[DEFAULT_IDX_ID] == '"etag-v1"'
 
 
 @pytest.mark.asyncio

@@ -21,6 +21,7 @@ from merino.providers.suggest.adm.backends.protocol import (
 )
 from merino_common.utils.http_client import create_http_client
 from merino.utils.icon_processor import IconProcessor
+from merino.utils.task_runner import gather
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +142,8 @@ class MarsBackend:
                     index_label = f"{country}/{segment_labels.get(segment, str(segment))}"
                     self._emit_index_metrics(idx_id, index_label)
                 except Exception as e:
+                    # Rebuild from a full fetch next sync, not a 304.
+                    self.etags.pop(idx_id, None)
                     logger.warning(
                         f"Unable to build index or get icons for {idx_id}",
                         extra={"error message": f"{e}"},
@@ -178,7 +181,8 @@ class MarsBackend:
     ) -> defaultdict[str, dict[SegmentType, str]]:
         """Get suggestion data from all segments concurrently.
 
-        Iterate over config-driven country x form_factor segments.
+        Iterate over config-driven country x form_factor segments. A segment that fails is
+        skipped, so it keeps serving the index from its last successful fetch.
 
         Args:
             segments: List of (country, segment, form_factor, idx_id) tuples.
@@ -187,25 +191,42 @@ class MarsBackend:
             Nested dict mapping country -> segment -> raw JSON text.
 
         Raises:
-            MarsError: Failed request to the MARS API.
+            MarsError: Every segment failed to fetch.
         """
-        tasks: list[tuple[str, SegmentType, Task[str | None]]] = []
-        try:
-            async with asyncio.TaskGroup() as task_group:
-                for country, segment, form_factor, idx_id in segments:
-                    task: Task[str | None] = task_group.create_task(
-                        self.get_suggestion_data(country, form_factor, idx_id)
-                    )
-                    tasks.append((country, segment, task))
-        except ExceptionGroup as error_group:
-            raise MarsError(error_group.exceptions)
+        tasks: list[tuple[str, SegmentType, str, Task[str | None]]] = [
+            (
+                country,
+                segment,
+                idx_id,
+                asyncio.create_task(self.get_suggestion_data(country, form_factor, idx_id)),
+            )
+            for country, segment, form_factor, idx_id in segments
+        ]
+        await gather([task for *_, task in tasks])
 
         suggestions: defaultdict[str, dict[SegmentType, str]] = defaultdict(dict)
+        errors: list[BaseException] = []
 
-        for country, segment, task in tasks:
+        for country, segment, idx_id, task in tasks:
+            if (error := task.exception()) is not None:
+                errors.append(error)
+                cause = error.__cause__
+                status_code = (
+                    cause.response.status_code
+                    if isinstance(cause, httpx.HTTPStatusError)
+                    else None
+                )
+                logger.warning(
+                    f"Unable to fetch MARS suggestions for {idx_id}",
+                    extra={"error message": f"{error}", "status_code": status_code},
+                )
+                continue
             result = task.result()
             if result is not None:
                 suggestions[country][segment] = result
+
+        if errors and len(errors) == len(tasks):
+            raise MarsError(errors)
 
         return suggestions
 
@@ -263,10 +284,6 @@ class MarsBackend:
                 tags=tags,
             )
 
-            etag = response.headers.get("ETag")
-            if etag:
-                self.etags[idx_id] = etag
-
             # MARS wraps suggestions in {"suggestions": [...]}.
             # Extract the array for AmpIndexManager.build().
             try:
@@ -278,6 +295,11 @@ class MarsBackend:
                 raise MarsError(
                     f"MARS response missing 'suggestions' key for {country}/{form_factor}"
                 )
+
+            # Saved only once the body is valid, so a rejected response is refetched in full.
+            etag = response.headers.get("ETag")
+            if etag:
+                self.etags[idx_id] = etag
 
             suggestions_list = data["suggestions"]
             if not suggestions_list:
