@@ -5,7 +5,6 @@
 """Unit tests for the MARS backend module."""
 
 import json
-from collections import defaultdict
 from typing import Any
 
 import httpx
@@ -18,7 +17,7 @@ from merino.exceptions import BackendError
 from merino.providers.suggest.adm.backends.mars import MarsBackend
 from merino.providers.suggest.adm.backends.protocol import (
     FormFactor,
-    SegmentType,
+    SegmentKey,
     SuggestionContent,
 )
 from merino.utils.icon_processor import IconProcessor
@@ -110,10 +109,11 @@ def fixture_suggestion_response(suggestion_json: str) -> httpx.Response:
     )
 
 
-# Default config has 1 country (US) x 1 form_factor (desktop) = 1 segment.
+# Default config has 1 country (US) x 1 form_factor (desktop) = 1 index.
 # Tests use this to keep mock setup predictable.
-DEFAULT_SEGMENT = (FormFactor.DESKTOP.value,)
-DEFAULT_IDX_ID = f"US/{DEFAULT_SEGMENT}"
+DEFAULT_KEY = SegmentKey("US", FormFactor.DESKTOP)
+DEFAULT_IDX_ID = str(DEFAULT_KEY)
+DE_IDX_ID = str(SegmentKey("DE", FormFactor.DESKTOP))
 
 
 def test_init_invalid_base_url(mock_icon_processor: IconProcessor, statsd_mock: Any) -> None:
@@ -176,7 +176,7 @@ async def test_fetch_skip(
 
     suggestion_content_1st: SuggestionContent = await mars_backend.fetch()
     assert suggestion_content_1st.index_manager.has(DEFAULT_IDX_ID)
-    assert mars_backend.etags[DEFAULT_IDX_ID] == '"etag-v1"'
+    assert mars_backend.etags[DEFAULT_KEY] == '"etag-v1"'
     assert ICON_URL in suggestion_content_1st.icons
 
     # Second fetch: server returns 304 for all segments.
@@ -261,7 +261,7 @@ async def test_fetch_partial_update(
 
     suggestion_content_1st = await mars_backend.fetch()
 
-    de_idx_id = f"DE/{DEFAULT_SEGMENT}"
+    de_idx_id = DE_IDX_ID
     assert suggestion_content_1st.index_manager.has(DEFAULT_IDX_ID)
     assert suggestion_content_1st.index_manager.has(de_idx_id)
     assert ICON_URL in suggestion_content_1st.icons
@@ -307,7 +307,7 @@ async def test_fetch_skips_failed_segment(
     suggestion_content = await mars_backend.fetch()
 
     assert suggestion_content.index_manager.has(DEFAULT_IDX_ID)
-    assert not suggestion_content.index_manager.has(f"DE/{DEFAULT_SEGMENT}")
+    assert not suggestion_content.index_manager.has(DE_IDX_ID)
     assert ICON_URL in suggestion_content.icons
 
 
@@ -331,7 +331,7 @@ async def test_fetch_keeps_last_index_of_failed_segment(
     suggestion_content = await mars_backend.fetch()
 
     assert suggestion_content.index_manager.has(DEFAULT_IDX_ID)
-    assert suggestion_content.index_manager.has(f"DE/{DEFAULT_SEGMENT}")
+    assert suggestion_content.index_manager.has(DE_IDX_ID)
 
 
 @pytest.mark.asyncio
@@ -396,7 +396,7 @@ async def test_fetch_refetches_rejected_data(
 
     assert "If-None-Match" not in get_mock.call_args.kwargs["headers"]
     assert suggestion_content.index_manager.has(DEFAULT_IDX_ID)
-    assert mars_backend.etags[DEFAULT_IDX_ID] == '"etag-v1"'
+    assert mars_backend.etags[DEFAULT_KEY] == '"etag-v1"'
 
 
 @pytest.mark.asyncio
@@ -530,15 +530,11 @@ async def test_get_suggestions(
         return_value=suggestion_response,
     )
 
-    segments = [("US", DEFAULT_SEGMENT, "desktop", DEFAULT_IDX_ID)]
-    suggestions: defaultdict[str, dict[SegmentType, str]] = await mars_backend.get_suggestions(
-        segments
-    )
+    suggestions = await mars_backend.get_suggestions([DEFAULT_KEY])
 
-    assert "US" in suggestions
-    assert list(suggestions["US"].keys()) == [DEFAULT_SEGMENT]
+    assert list(suggestions.keys()) == [DEFAULT_KEY]
     # get_suggestion_data unwraps {"suggestions": [...]} and returns the array.
-    assert json.loads(suggestions["US"][DEFAULT_SEGMENT]) == json.loads(suggestion_array_json)
+    assert json.loads(suggestions[DEFAULT_KEY]) == json.loads(suggestion_array_json)
 
 
 @pytest.mark.asyncio
@@ -555,7 +551,7 @@ async def test_get_suggestion_data(
         return_value=suggestion_response,
     )
 
-    result = await mars_backend.get_suggestion_data("US", "desktop", DEFAULT_IDX_ID)
+    result = await mars_backend.get_suggestion_data(DEFAULT_KEY)
 
     assert result is not None
     assert json.loads(result) == json.loads(suggestion_array_json)
@@ -574,13 +570,17 @@ async def test_get_suggestion_data_backend_error(
     )
 
     with pytest.raises(BackendError):
-        await mars_backend.get_suggestion_data("US", "desktop", DEFAULT_IDX_ID)
+        await mars_backend.get_suggestion_data(DEFAULT_KEY)
 
 
-def test_get_segment_invalid_form_factor(mars_backend: MarsBackend) -> None:
-    """Test that get_segment raises KeyError for unknown form factors."""
+@pytest.mark.asyncio
+async def test_fetch_invalid_form_factor(mocker: MockerFixture, mars_backend: MarsBackend) -> None:
+    """Test that fetch raises KeyError for an unknown form factor in the config."""
+    mocker.patch(
+        "merino.providers.suggest.adm.backends.mars.settings.mars.form_factors", ["tablet"]
+    )
     with pytest.raises(KeyError):
-        mars_backend.get_segment("tablet")
+        await mars_backend.fetch()
 
 
 @pytest.mark.asyncio
