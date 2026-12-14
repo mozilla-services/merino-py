@@ -26,6 +26,9 @@ def fixture_collaborators(mocker):
         "load_article_blocklist": mocker.patch(
             f"{MODULE}.load_article_blocklist", return_value={"Q1"}
         ),
+        "load_wikipedia_title_blocklist": mocker.patch(
+            f"{MODULE}.load_wikipedia_title_blocklist", return_value={"bad_things"}
+        ),
         "upload_blocked_titles": mocker.patch(
             f"{MODULE}.upload_blocked_titles", return_value="blocked_titles/en/1.csv"
         ),
@@ -61,6 +64,17 @@ def _index(**overrides):
     return index(**kwargs)
 
 
+def test_index_filters_titles_with_the_shared_and_provider_blocklists(collaborators, mocker):
+    """Verify the indexer gets the provider and shared title blocklists."""
+    # Encoded "rapidly blocked".
+    mocker.patch(f"{MODULE}.WIKIPEDIA_TITLE_BLOCKLIST", {"cmFwaWRseSBibG9ja2Vk"})
+
+    _index()
+
+    _version, _articles, titles, *_ = collaborators["indexer"].call_args.args
+    assert titles == {"rapidly blocked", "bad_things"}
+
+
 def test_index_passes_the_configured_timeouts_to_the_adapter(collaborators):
     """Verify both timeout settings reach the Elasticsearch adapter."""
     _index(elasticsearch_request_timeout=45, elasticsearch_create_index_timeout=90)
@@ -73,8 +87,10 @@ def test_index_passes_the_configured_timeouts_to_the_adapter(collaborators):
     )
 
 
-def test_index_builds_the_indexer_and_runs_it(collaborators):
+def test_index_builds_the_indexer_and_runs_it(collaborators, mocker):
     """Verify the command wires its collaborators together and starts indexing."""
+    mocker.patch(f"{MODULE}.WIKIPEDIA_TITLE_BLOCKLIST", set())
+
     _index()
 
     collaborators["load_article_blocklist"].assert_called_once_with(
@@ -83,11 +99,13 @@ def test_index_builds_the_indexer_and_runs_it(collaborators):
     collaborators["file_manager"].assert_called_once_with("bucket/prefix", "a-project", "", "en")
 
     collaborators["indexer"].assert_called_once()
-    version, articles, _titles, file_manager, elasticsearch = collaborators[
+    version, articles, titles, file_manager, elasticsearch = collaborators[
         "indexer"
     ].call_args.args
     assert version == "v1"
     assert articles == {"Q1"}
+    collaborators["load_wikipedia_title_blocklist"].assert_called_once_with()
+    assert titles == {"bad_things"}
     assert file_manager is collaborators["file_manager"].return_value
     assert elasticsearch is collaborators["adapter"].return_value
 

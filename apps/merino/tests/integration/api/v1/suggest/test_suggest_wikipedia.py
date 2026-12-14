@@ -21,7 +21,8 @@ from merino.providers.suggest.wikipedia.provider import ADVERTISER, ICON, Provid
 from merino.utils.gcs.engagement.filemanager import EngagementData, EngagementFilemanager
 from tests.types import FilterCaplogFixture
 
-BLOCK_LIST: set[str] = {"Unsafe Content", "Blocked"}
+# Encoded "unsafe content" and "blocked".
+BLOCK_LIST: set[str] = {"dW5zYWZlIGNvbnRlbnQ=", "YmxvY2tlZA=="}
 
 Scenario = namedtuple(
     "Scenario",
