@@ -26,7 +26,7 @@ def fixture_es_backend(statsd_mock: Any) -> ElasticBackend:
     """Return an ES backend instance."""
     return ElasticBackend(
         url="https://localhost:9200",
-        api_key=settings.providers.wikipedia.es_api_key,
+        api_key=settings.elasticsearch.api_key,
         metrics_client=statsd_mock,
     )
 
@@ -35,7 +35,7 @@ def test_es_backend_initialize_with_url():
     """Test that backend initializes when we pass a URL."""
     backend = ElasticBackend(
         url="https://localhost:9200",
-        api_key=settings.providers.wikipedia.es_api_key,
+        api_key=settings.elasticsearch.api_key,
         metrics_client=MagicMock(),
     )
     assert backend

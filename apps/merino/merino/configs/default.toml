@@ -990,6 +990,18 @@ resync_interval_sec = 43200
 # is remotely or locally acquired.
 domain_data_source = "local"
 
+[default.elasticsearch]
+# Shared Elasticsearch cluster settings used by any provider that reads from the
+# Merino Elasticsearch cluster (e.g. Wikipedia, sports).
+
+# MERINO_ELASTICSEARCH__URL
+# The URL of the Elasticsearch cluster that we want to connect to.
+url = "http://localhost:9200"
+
+# MERINO_ELASTICSEARCH__API_KEY
+# The base64 read-only key used to authenticate on the Elasticsearch cluster.
+api_key = ""
+
 [default.providers.wikipedia]
 # MERINO_PROVIDERS__WIKIPEDIA__TYPE
 # The type of this provider, should be `wikipedia`.
@@ -1010,14 +1022,6 @@ circuit_breaker_failure_threshold = 10
 # MERINO_PROVIDERS__WIKIPEDIA__CIRCUIT_BREAKER_RECOVER_TIMEOUT_SEC
 # The circuit breaker will stay open for this period of time until the next recovery attempt.
 circuit_breaker_recover_timeout_sec = 30
-
-# MERINO_PROVIDERS__WIKIPEDIA__ES_URL
-# The URL of the Elasticsearch cluster that we want to connect to.
-es_url = "http://localhost:9200"
-
-# MERINO_PROVIDERS__WIKIPEDIA__ES_API_KEY
-# The base64 key used to authenticate on the Elasticsearch cluster specified by `es_cloud_id`.
-es_api_key = ""
 
 es_index = "enwiki-v1" # TODO temporarily leaving this here for backward compatibility with load tests
 

@@ -203,13 +203,13 @@ class ElasticCredentials:
             except AttributeError:
                 # fail to next candidate
                 pass
-        # Fall back to pulling from wikipedia.
+        # Fall back to the shared elasticsearch settings.
         if not self.dsn:
             try:
                 logger.info(
-                    f"{LOGGING_TAG} trying settings.providers.wikipedia.es_url {settings.providers.wikipedia.es_url[:10] or 'None'}"  # type: ignore
+                    f"{LOGGING_TAG} trying settings.elasticsearch.url {settings.elasticsearch.url[:10] or 'None'}"  # type: ignore
                 )
-                self.dsn = settings.providers.wikipedia.es_url  # type: ignore
+                self.dsn = settings.elasticsearch.url  # type: ignore
             except AttributeError:
                 # fail to next candidate
                 pass
@@ -225,9 +225,9 @@ class ElasticCredentials:
         if not self.api_key:
             try:
                 logger.info(
-                    f"{LOGGING_TAG} trying settings.providers.wikipedia.es_api_key {settings.providers.wikipedia.es_api_key[:4] or 'None'}"  # type: ignore
+                    f"{LOGGING_TAG} trying settings.elasticsearch.api_key {settings.elasticsearch.api_key[:4] or 'None'}"  # type: ignore
                 )
-                self.api_key = settings.providers.wikipedia.es_api_key  # type: ignore
+                self.api_key = settings.elasticsearch.api_key  # type: ignore
             except AttributeError:
                 # fail to next candidate
                 pass
