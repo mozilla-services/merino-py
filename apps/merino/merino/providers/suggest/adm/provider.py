@@ -335,7 +335,7 @@ class Provider(BaseProvider):
     ) -> list[PyAmpResult]:
         """Query the AMP index; on the fuzzy arm, drop guardrail-failing fuzzy candidates.
 
-        Exact/prefix results pass through unchanged. Fuzzy candidates (only produced on
+        Exact/prefix results skip the guardrails. Fuzzy candidates (only produced on
         an exact miss when ``fuzzy`` is set) are filtered through the guardrails.
 
         Before that, candidates flagged ``destination_url_has_blocked_redirects`` are

@@ -286,16 +286,21 @@ async def test_query_unflagged_served_regardless_of_support(
     )
 
 
-@pytest.mark.parametrize("query", ["firefox", "firefox accountz"], ids=["exact", "fuzzy"])
+@pytest.mark.parametrize(
+    ("query", "expected_value"),
+    [("firefox", 1), ("firefox accountz", 2)],
+    ids=["exact", "fuzzy"],
+)
 @pytest.mark.asyncio
 async def test_blocked_redirects_filtered_metric_emitted_on_drop(
     srequest: SuggestionRequestFixture,
     adm_blocked_redirects: Provider,
     statsd_mock: Any,
     query: str,
+    expected_value: int,
 ) -> None:
-    """The `blocked_redirects.filtered` counter is the only metric emitted when a flagged
-    suggestion is dropped.
+    """The `blocked_redirects.filtered` counter is the only metric emitted when flagged
+    suggestions are dropped, and it counts every dropped suggestion.
     """
     await adm_blocked_redirects.initialize()
     user_agent = UserAgent(form_factor="desktop", browser="firefox", os_family="macos")
@@ -304,7 +309,7 @@ async def test_blocked_redirects_filtered_metric_emitted_on_drop(
     await adm_blocked_redirects.query(srequest(query, geolocation, user_agent))
 
     statsd_mock.increment.assert_called_once_with(
-        "providers.adm.blocked_redirects.filtered", value=1
+        "providers.adm.blocked_redirects.filtered", value=expected_value
     )
 
 

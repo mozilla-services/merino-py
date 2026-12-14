@@ -145,7 +145,9 @@ def fixture_rs_attachment_raw_top_pick() -> str:
 
 @pytest.fixture(name="rs_attachment_raw_blocked_redirects")
 def fixture_rs_attachment_raw_blocked_redirects() -> str:
-    """Raw attachment data with one record flagged `destination_url_has_blocked_redirects`."""
+    """Raw attachment data with two records flagged `destination_url_has_blocked_redirects`,
+    whose full keywords are one edit apart so a fuzzy query matches both.
+    """
     return json.dumps(
         [
             {
@@ -161,7 +163,21 @@ def fixture_rs_attachment_raw_blocked_redirects() -> str:
                 "title": "Mozilla Firefox Accounts",
                 "url": "https://example.org/target/mozfirefoxaccounts",
                 "destination_url_has_blocked_redirects": True,
-            }
+            },
+            {
+                "id": 3,
+                "advertiser": "Example.com",
+                "click_url": "https://example.com/click/mozilla",
+                "impression_url": "https://example.com/impression/mozilla",
+                "full_keywords": [["firefox accounta", 1]],
+                "iab_category": "5 - Education",
+                "icon": "01",
+                "serp_categories": [],
+                "keywords": ["firefox accounta"],
+                "title": "Mozilla Firefox Accounta",
+                "url": "https://example.com/target/mozfirefoxaccounta",
+                "destination_url_has_blocked_redirects": True,
+            },
         ]
     )
 
