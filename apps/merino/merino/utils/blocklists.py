@@ -17,6 +17,11 @@ WIKIPEDIA_TITLE_BLOCKLIST: set[str] = {
     "YW5pbWFsIHNleHVhbCBiZWhhdmlvdXI=",
     "YW5pbWFsIHNsYXVnaHRlcg==",
     "YW5pbWFsIHN1aWNpZGU=",
+    "d2lraXBlZGlhIC0gYW5pbWFsIHNhY3JpZmljZQ==",
+    "d2lraXBlZGlhIC0gYW5pbWFsIHNleA==",
+    "d2lraXBlZGlhIC0gYW5pbWFsIHNleHVhbCBiZWhhdmlvdXI=",
+    "d2lraXBlZGlhIC0gYW5pbWFsIHNsYXVnaHRlcg==",
+    "d2lraXBlZGlhIC0gYW5pbWFsIHN1aWNpZGU=",
 }
 TOP_PICKS_BLOCKLIST: set[str] = {
     "4channel",
