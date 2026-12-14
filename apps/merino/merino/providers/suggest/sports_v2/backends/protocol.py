@@ -79,11 +79,7 @@ class League(BaseModel, frozen=True):
     key: str = Field(description="Unique identifier of the league, e.g. 'nba'.")
     base_url: str = Field(description="SportsDataIO base URL for the league's API.")
     teams_endpoint: str = Field(description="Path to fetch the league's teams.")
-    schedules_endpoint: str | None = Field(
-        default=None,
-        description="Path to fetch the season's schedule. None when the league only uses "
-        "the scores endpoint.",
-    )
+    schedules_endpoint: str = Field(description="Path to fetch the season's schedule.")
     scores_endpoint: str = Field(description="Path to fetch scores.")
     timezone: ZoneInfo = Field(description="Timezone SportsDataIO uses for the league's dates.")
     window: timedelta = Field(description="How far back and ahead of now to keep games.")

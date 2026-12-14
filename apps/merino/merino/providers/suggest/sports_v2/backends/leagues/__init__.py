@@ -10,7 +10,7 @@ from merino.providers.suggest.sports_v2.backends.protocol import League
 LEAGUES: dict[str, League] = {league.key: league for league in (NFL, NBA, NHL, MLB, UCL)}
 
 
-def enabled_leagues(keys: list[str]) -> list[League]:
+def resolve_leagues(keys: list[str]) -> list[League]:
     """Return the leagues for the given keys.
 
     Raises:

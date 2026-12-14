@@ -14,8 +14,8 @@ NFL = League(
     key="nfl",
     base_url="https://api.sportsdata.io/v3/nfl/scores/json",
     teams_endpoint="Teams",
-    # NFL has no schedule fetch. Games come from the scores for each week.
-    scores_endpoint="ScoresBasic/{season}/{week}",
+    schedules_endpoint="SchedulesBasic/{season}",
+    scores_endpoint="ScoresByDate/{date}",
     timezone=ZoneInfo("America/New_York"),
     window=timedelta(weeks=2),
     fields=FieldNames(home_score="HomeScore", away_score="AwayScore"),
