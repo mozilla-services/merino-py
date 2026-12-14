@@ -74,6 +74,7 @@ def test_response_matches_current_json(
         ]
     )
 
-    new_json = CustomDetails(sports=new).model_dump_json(exclude_none=True)
-    old_json = CustomDetails(sports=old).model_dump_json(exclude_none=True)
-    assert new_json == old_json
+    for exclude_none in (True, False):
+        new_json = CustomDetails(sports=new).model_dump_json(exclude_none=exclude_none)
+        old_json = CustomDetails(sports=old).model_dump_json(exclude_none=exclude_none)
+        assert new_json == old_json
