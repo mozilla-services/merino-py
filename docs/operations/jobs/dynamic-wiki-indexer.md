@@ -54,7 +54,18 @@ Each `both` or `blocklist-only` run uploads the titles of the articles it matche
 
 `<destination>` is `blocked_titles_destination` when set, and otherwise `<article blocklist prefix>/blocked_titles`. The `-latest.csv` object is a copy of the newest timestamped one, so each language has its own latest copy.
 
-The file uses the same format as the offline uploader's `dynamic_wikipedia_blocklist.csv`: a `title` header, then one title per row. Each title has its spaces replaced with underscores, is casefolded, and is base64 encoded.
+The file uses the same format as the shared `dynamic_wikipedia_blocklist.csv`: a `title` header, then one title per row. Each title has its spaces replaced with underscores, is casefolded, and is base64 encoded.
+
+Only articles matched by the article blocklist are listed. Titles excluded by the [title blocklist](#title-blocklist) are not, since the offline uploader already reads the same files.
+
+### Title blocklist
+
+When building an index, the job also skips articles whose title is in:
+
+- `page_ignore.csv` and `dynamic_wikipedia_blocklist.csv` in `apps/merino/merino/data/wikipedia/`, which are shared with the [offline uploader](./wikipedia-offline-uploader.md#what-gets-filtered-out).
+- `WIKIPEDIA_TITLE_BLOCKLIST` in `apps/merino/merino/utils/blocklists.py`, which the Wikipedia provider also checks at query time. See the [Wikipedia blocklist runbook](../blocklist-wikipedia.md).
+
+Titles are compared after replacing spaces with underscores and casefolding, so `Hercule Poirot` in an export matches a `hercule_poirot` entry. The shared files only affect indexing, not the provider's query-time filtering.
 
 ## Where the exports come from
 

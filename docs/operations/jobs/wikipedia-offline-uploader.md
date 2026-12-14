@@ -16,7 +16,8 @@ For each language it:
 
 - Internal pages, such as `Special:Search`.
 - Titles in `page_ignore.csv` and `dynamic_wikipedia_blocklist.csv`, in
-  `apps/merino/merino/jobs/wikipedia_offline_uploader/`.
+  `apps/merino/merino/data/wikipedia/`. The [Wikipedia indexer](./dynamic-wiki-indexer.md#title-blocklist)
+  excludes the same titles when it builds its index.
 - Titles in `{lang}-latest.csv` in `--blocklist-dir`. These are the
   [blocked titles](./dynamic-wiki-indexer.md#blocked-titles) written by the Wikipedia indexer job.
 

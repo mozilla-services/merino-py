@@ -15,6 +15,7 @@ from merino.jobs.wikipedia_indexer.settings.v1 import (
 from merino.jobs.wikipedia_indexer.suggestion import Builder
 from merino.jobs.wikipedia_indexer.utils import ProgressReporter
 from merino.search.elastic import ElasticSearchAdapter
+from merino.utils.blocklists import normalize_wikipedia_title
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +88,7 @@ class Indexer:
         self.suggestion_builder = Builder(index_version)
         # Wikidata QIDs of blocked articles
         self.article_blocklist = article_blocklist
-        self.title_blocklist = {entry.lower() for entry in title_blocklist}
+        self.title_blocklist = {normalize_wikipedia_title(entry) for entry in title_blocklist}
         self.blocked_titles = []
 
     def index_from_export(self, total_docs: int, elasticsearch_alias: str):
@@ -340,7 +341,9 @@ class Indexer:
         """
         title: str = doc.get("title", "")
         should_filter_redirect: bool = doc.get("page_type") == REDIRECT_PAGE_TYPE
-        should_filter_title: bool = title.lower() in self.title_blocklist if title != "" else True
+        should_filter_title: bool = (
+            normalize_wikipedia_title(title) in self.title_blocklist if title != "" else True
+        )
         return should_filter_redirect or blocklisted or should_filter_title
 
     def _is_blocklisted_article(self, doc: dict[str, Any]) -> bool:

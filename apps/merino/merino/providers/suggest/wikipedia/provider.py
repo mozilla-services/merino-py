@@ -20,6 +20,7 @@ from merino.providers.suggest.wikipedia.backends.protocol import (
     EngagementData,
     WikipediaBackend,
 )
+from merino.utils.blocklists import encode_wikipedia_title
 from merino.utils.gcs.engagement.filemanager import EngagementFilemanager
 from merino.providers.suggest.wikipedia.backends.utils import get_language_code
 from merino_common.utils import cron
@@ -79,8 +80,8 @@ class Provider(BaseProvider):
     ) -> None:
         """Store the given Remote Settings backend on the provider."""
         self.backend = backend
-        # Ensures block list checks are case insensitive.
-        self.title_block_list = {entry.lower() for entry in title_block_list}
+        # Base64 encoded, lowercased titles; see `WIKIPEDIA_TITLE_BLOCKLIST`.
+        self.title_block_list = set(title_block_list)
         self._name = name
         self._enabled_by_default = enabled_by_default
         self._query_timeout_sec = query_timeout_sec
@@ -158,7 +159,9 @@ class Provider(BaseProvider):
             )
             for suggestion in suggestions
             # Ensures titles that are in the block list are not returned as suggestions.
-            if suggestion["title"].lower() not in self.title_block_list
+            # The list is usually empty, so skip encoding unless there is something to match.
+            if not self.title_block_list
+            or encode_wikipedia_title(suggestion["title"]) not in self.title_block_list
         ]
 
     async def shutdown(self) -> None:
