@@ -4,6 +4,7 @@ This is a placeholder that returns no suggestions until the search and response 
 """
 
 from merino.providers.suggest.base import BaseProvider, BaseSuggestion, SuggestionRequest
+from merino.providers.suggest.sports_v2.backends.protocol import League
 
 
 class Provider(BaseProvider):
@@ -18,10 +19,12 @@ class Provider(BaseProvider):
         name: str,
         enabled_by_default: bool,
         query_timeout_sec: float,
+        leagues: list[League],
     ) -> None:
         self._name = name
         self._enabled_by_default = enabled_by_default
         self._query_timeout_sec = query_timeout_sec
+        self.leagues = leagues
 
     async def initialize(self) -> None:
         """Start the provider. Nothing to set up yet."""
