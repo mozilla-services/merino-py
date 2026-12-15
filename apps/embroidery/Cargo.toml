@@ -13,9 +13,22 @@ clap = { version = "4.6", features = ["derive", "env"] }
 config = { version = "0.15", default-features = false, features = ["toml"] }
 idna = "1"
 psl = "2"
+secrecy = { version = "0.10", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# rustls with ring and the webpki roots: no C toolchain beyond `cc`, and Cloud SQL connections go
+# through the Auth Proxy or name their CA with `sslrootcert`.
+sqlx = { version = "0.9", default-features = false, features = [
+    "runtime-tokio",
+    "tls-rustls-ring-webpki",
+    "postgres",
+    "macros",
+    "migrate",
+    "json",
+    "time",
+] }
 thiserror = "2"
+time = "0.3"
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
 tower = "0.5"
 tower-http = { version = "0.7", features = ["trace", "request-id", "timeout", "catch-panic"] }
@@ -28,9 +41,6 @@ insta = { version = "1.49", features = ["json", "redactions"] }
 proptest = "1"
 # Plain HTTP to fake-gcs-server only, so no TLS backend.
 reqwest = { version = "0.13", default-features = false, features = ["json", "query"] }
-# PostgreSQL client for the integration tests. Moves to [dependencies], with TLS, once the service
-# has a schema.
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres"] }
 tempfile = "3.27.0"
 # Without default features: the Docker socket needs no TLS, and the HTTP readiness check runs
 # against plain-HTTP fake-gcs-server.
