@@ -17,7 +17,12 @@ def test_build_manifest_happy_path() -> None:
         ) as mock_settings,
     ):
         mock_settings.widgets.providers.framed.bucket_name_kayak_travel = "test"
+        # keep a quarantine bucket missing to verify it's picked up as such
+        mock_settings.widgets.providers.framed.bucket_name_quarantine_kayak_travel = ""
         mock_settings.widgets.providers.framed.bucket_name_wrexhamafc = "test"
+        mock_settings.widgets.providers.framed.bucket_name_quarantine_wrexhamafc = (
+            "test-quarantine-wrexhamafc"
+        )
         mock_settings.widgets.providers.framed.bucket_name_yahoo_horoscope = "test"
         mock_settings.widgets.providers.framed.bucket_name_yahoo_solitaire = "test"
         mock_settings.widgets.providers.framed.bucket_name_quarantine_yahoo_horoscope = (
@@ -38,7 +43,7 @@ def test_build_manifest_happy_path() -> None:
         quarantine_buckets = {widget.id: widget.quarantine_bucket_name for widget in widgets}
         assert quarantine_buckets == {
             "travel": "",
-            "wrexhamAFC": "",
+            "wrexhamAFC": "test-quarantine-wrexhamafc",
             "horoscopes": "test-quarantine-horoscope",
             "solitaire": "test-quarantine-solitaire",
         }
@@ -54,7 +59,9 @@ def test_build_manifest_missing_values() -> None:
         # yahoo horoscope and solitaire should not be included as required
         # values are empty
         mock_settings.widgets.providers.framed.bucket_name_kayak_travel = "test"
+        mock_settings.widgets.providers.framed.bucket_name_quarantine_kayak_travel = "test"
         mock_settings.widgets.providers.framed.bucket_name_wrexhamafc = "test"
+        mock_settings.widgets.providers.framed.bucket_name_quarantine_wrexhamafc = "test"
         mock_settings.widgets.providers.framed.bucket_name_yahoo_horoscope = ""
         mock_settings.widgets.providers.framed.bucket_name_yahoo_solitaire = "test"
         mock_settings.widgets.providers.framed.bucket_name_quarantine_yahoo_horoscope = "test"

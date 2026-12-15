@@ -12,7 +12,13 @@ from merino.providers.widgets.iframed.backends.protocol import (
 def build_manifest() -> list[FramedWidgetGCS]:
     """Build the manifest of framed widgets."""
     _bucket_name_kayak_travel = settings.widgets.providers.framed.bucket_name_kayak_travel
+    _bucket_name_quarantine_kayak_travel = (
+        settings.widgets.providers.framed.bucket_name_quarantine_kayak_travel
+    )
     _bucket_name_wrexhamafc = settings.widgets.providers.framed.bucket_name_wrexhamafc
+    _bucket_name_quarantine_wrexhamafc = (
+        settings.widgets.providers.framed.bucket_name_quarantine_wrexhamafc
+    )
     _bucket_name_yahoo_horoscope = settings.widgets.providers.framed.bucket_name_yahoo_horoscope
     _bucket_name_quarantine_yahoo_horoscope = (
         settings.widgets.providers.framed.bucket_name_quarantine_yahoo_horoscope
@@ -33,7 +39,7 @@ def build_manifest() -> list[FramedWidgetGCS]:
         widgets.append(
             FramedWidgetGCS(
                 bucket_name=_bucket_name_kayak_travel,
-                quarantine_bucket_name="",
+                quarantine_bucket_name=_bucket_name_quarantine_kayak_travel,
                 cdn_host=_cdn_host_kayak_travel,
                 enabled=True,
                 id="travel",
@@ -45,7 +51,7 @@ def build_manifest() -> list[FramedWidgetGCS]:
         widgets.append(
             FramedWidgetGCS(
                 bucket_name=_bucket_name_wrexhamafc,
-                quarantine_bucket_name="",
+                quarantine_bucket_name=_bucket_name_quarantine_wrexhamafc,
                 cdn_host=_cdn_host_wrexhamafc,
                 enabled=True,
                 id="wrexhamAFC",

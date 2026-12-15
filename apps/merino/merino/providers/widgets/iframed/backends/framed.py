@@ -222,7 +222,7 @@ class FramedWidgetsBackend:
 
         # widgets are processed one at a time.
         for widget in self.widgets_manifest:
-            # widgets without a quarantine bucket (e.g. travel and wrexhamAFC) are skipped for now.
+            # in case we have WIP widgets without a quarantine bucket
             if not widget.quarantine_bucket_name:
                 continue
 
