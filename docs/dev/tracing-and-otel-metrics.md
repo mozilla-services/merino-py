@@ -16,7 +16,7 @@ tracer provider or meter provider is configured. Thus the code is safe to run in
 tests and in local development without a collector.
 
 To see traces and metrics locally, follow
-[Running with local otel collector](../noob_guide.md#running-with-local-otel-collector).
+[Running with local otel collector](https://github.com/mozilla-services/merino-py/blob/main/docs/noob_guide.md#running-with-local-otel-collector).
 
 ## When to add a custom span
 
@@ -94,13 +94,14 @@ Use attributes first. Most facts do not need a timestamp.
 - On success, do not set the status. Keep it `UNSET`. Do not set `OK`.
 - When an exception goes out of `start_as_current_span`, OTel records the
   exception and sets the status to `ERROR`.
-- A Merino provider catches `BackendError` and returns `[]`, so the exception
-  does not go out of the span. In this case, record it yourself:
+- A Merino provider without a circuit breaker catches `BackendError` and
+  returns `[]`, so the exception does not go out of the span. In this case,
+  record it yourself:
 
 ```python
 from opentelemetry.trace import Status, StatusCode
 
-with tracer.start_as_current_span("wikipedia.query") as span:
+with tracer.start_as_current_span("example.query") as span:
     try:
         suggestions = await self.backend.search(query)
     except BackendError as exc:
@@ -108,6 +109,20 @@ with tracer.start_as_current_span("wikipedia.query") as span:
         span.set_status(Status(StatusCode.ERROR, "backend error"))
         logger.warning(...)
         return []
+```
+
+- A method behind a circuit breaker, such as the Wikipedia provider's `query`,
+  must raise `BackendError` again. If it returns `[]`, the circuit breaker sees
+  a success and does not open. Let the exception go out of the span, and OTel
+  records it:
+
+```python
+with tracer.start_as_current_span("wikipedia.query"):
+    try:
+        suggestions = await self.backend.search(query)
+    except BackendError:
+        logger.warning(...)
+        raise
 ```
 
 **Timeouts:** `merino.utils.task_runner.gather` cancels the provider tasks that
@@ -181,15 +196,25 @@ Then read `spans.get_finished_spans()` in the test. Put the fixtures in
 
 **Metrics:** use one of these patterns:
 
-- Mock the meter and check the attributes that your code sends, as in
-  `apps/merino/tests/unit/middleware/test_metrics.py`.
+- Patch the module-level instrument and check the calls. The instrument exists
+  from import time, so a patch of `get_meter` does not replace it:
+
+  ```python
+  from merino.providers.widgets.wrexham import metrics
+
+  redis_errors = mocker.patch.object(metrics, "api_redis_error_count")
+  ...
+  redis_errors.add.assert_called_once_with(1, {"endpoint": "matches"})
+  ```
+
+  See `apps/merino/tests/unit/providers/widgets/wrexham/test_provider.py`.
 - Install an `InMemoryMetricReader` one time for the session, and check the
   change in value, as the `metric_reader` fixture in
   `apps/fleece/tests/unit/conftest.py` does.
 
 ## Documentation
 
-- Add each new OTel metric to [`apps/merino/metrics.yaml`](../../apps/merino/metrics.yaml),
+- Add each new OTel metric to [`apps/merino/metrics.yaml`](https://github.com/mozilla-services/merino-py/blob/main/apps/merino/metrics.yaml),
   with its labels.
 - List each custom span and its `merino.*` attributes in the
   [Traces](../data.md#traces) section of `docs/data.md`.
