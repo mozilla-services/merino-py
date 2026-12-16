@@ -24,6 +24,8 @@ from pathlib import Path
 import re
 from collections import Counter
 
+from merino.utils.blocklists import load_wikipedia_title_blocklist, normalize_wikipedia_title
+
 logger = logging.getLogger(__name__)
 
 # A language's blocklist in the blocklist directory.
@@ -47,7 +49,7 @@ def process(page: str, ignored_titles: set[str]):
         for article in dump["items"][0]["articles"]:
             if (
                 INTERNAL_PAGES.search(article["article"])
-                or article["article"].casefold() in ignored_titles
+                or normalize_wikipedia_title(article["article"]) in ignored_titles
             ):
                 continue
             top_pages[article["article"]] += article["views"]
@@ -78,30 +80,17 @@ def load_language_blocklist(blocklist_dir: Path | None, language: str) -> set[st
 
 def get_top_n_frequency(language, top_n, tempdir, blocklist_dir: Path | None = None) -> list[dict]:
     """Extract the top N viewed pages for a given language."""
-    resources_dir = Path(__file__).resolve().parent
-    with (
-        open(resources_dir / "page_ignore.csv") as f,
-        open(resources_dir / "dynamic_wikipedia_blocklist.csv") as g,
-    ):
-        ignored = set(
-            base64.b64decode(item["title"]).decode("utf-8") for item in csv.DictReader(f)
-        )
-        ignored |= set(
-            base64.b64decode(item["title"]).decode("utf-8") for item in csv.DictReader(g)
-        )
-        ignored |= load_language_blocklist(blocklist_dir, language)
+    ignored = load_wikipedia_title_blocklist() | load_language_blocklist(blocklist_dir, language)
 
-        top_pages: Counter = Counter()
-        inputs = glob.glob(os.path.join(tempdir, f"{language}*.json"))
+    top_pages: Counter = Counter()
+    inputs = glob.glob(os.path.join(tempdir, f"{language}*.json"))
 
-        for page in inputs:
-            page_views = process(page, ignored)
-            for title, views in page_views.items():
-                top_pages[title] += views
+    for page in inputs:
+        page_views = process(page, ignored)
+        for title, views in page_views.items():
+            top_pages[title] += views
 
-        res = [
-            {"title": title, "rank": n, "views": views}
-            for n, (title, views) in enumerate(top_pages.most_common(top_n), start=1)
-        ]
-
-        return res
+    return [
+        {"title": title, "rank": n, "views": views}
+        for n, (title, views) in enumerate(top_pages.most_common(top_n), start=1)
+    ]

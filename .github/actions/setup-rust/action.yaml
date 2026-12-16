@@ -26,3 +26,10 @@ runs:
         # PRs only restore. GitHub caps cache storage per repository, so PR caches would evict
         # the main cache that every PR starts from.
         save-if: ${{ github.ref == 'refs/heads/main' }}
+    # After the cache restore, which includes ~/.cargo/bin: `cargo install` is then a no-op until
+    # the version changes. `embroidery:sqlx-check` uses it. Without `--locked`: sqlx-cli 0.9's
+    # lockfile doesn't build with the features below.
+    - name: Install sqlx-cli
+      shell: bash
+      run: >-
+        cargo install sqlx-cli --version 0.9.0 --no-default-features --features postgres,rustls

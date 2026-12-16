@@ -1,7 +1,16 @@
 //! Dockerflow endpoints (<https://github.com/mozilla-services/Dockerflow>).
 
-use axum::{Json, http::header, response::IntoResponse};
+use std::time::Duration;
+
+use axum::{Json, extract::State, http::StatusCode, http::header, response::IntoResponse};
 use serde::Serialize;
+
+use super::AppState;
+use crate::infra::db;
+
+/// Time the database check may take. Below the readiness probe's `timeoutSeconds`, so a slow
+/// database marks the pod unready with a 503 instead of a probe timeout.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// `GET /__lbheartbeat__`: liveness. Checks no backend, so that a slow dependency can't make
 /// Kubernetes restart healthy pods.
@@ -13,22 +22,47 @@ pub(super) struct Heartbeat {
     checks: Checks,
 }
 
-/// One field per backend, named as Dockerflow reports it. Empty until the service has a backend.
+/// One field per backend, named as Dockerflow reports it.
 #[derive(Serialize)]
-struct Checks {}
+struct Checks {
+    database: Status,
+}
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Status {
     Ok,
+    Error,
 }
 
-/// `GET /__heartbeat__`: readiness.
-pub(super) async fn heartbeat() -> Json<Heartbeat> {
-    Json(Heartbeat {
-        status: Status::Ok,
-        checks: Checks {},
-    })
+/// `GET /__heartbeat__`: readiness. Responds with 503 while PostgreSQL is unreachable, so the load
+/// balancer stops routing to this pod.
+pub(super) async fn heartbeat(State(state): State<AppState>) -> (StatusCode, Json<Heartbeat>) {
+    let database = match tokio::time::timeout(CHECK_TIMEOUT, db::ping(state.db())).await {
+        Ok(Ok(())) => Status::Ok,
+        Ok(Err(err)) => {
+            tracing::warn!(error = %err, "heartbeat: database check failed");
+            Status::Error
+        }
+        Err(_) => {
+            tracing::warn!(
+                timeout_ms = CHECK_TIMEOUT.as_millis(),
+                "heartbeat: database check timed out"
+            );
+            Status::Error
+        }
+    };
+    let code = match database {
+        Status::Ok => StatusCode::OK,
+        Status::Error => StatusCode::SERVICE_UNAVAILABLE,
+    };
+    (
+        code,
+        Json(Heartbeat {
+            status: database,
+            checks: Checks { database },
+        }),
+    )
 }
 
 /// The repository's `version.json`, embedded at compile time. CI overwrites the committed

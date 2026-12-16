@@ -1,5 +1,7 @@
 """Tests make suggestions."""
 
+import base64
+import json
 from unittest.mock import Mock
 
 import freezegun
@@ -8,6 +10,7 @@ import pytest
 from merino.jobs.wikipedia_offline_uploader import get_wiki_suggestions
 from merino.jobs.wikipedia_offline_uploader.top_n_by_frequency import (
     INTERNAL_PAGES,
+    get_top_n_frequency,
     load_language_blocklist,
 )
 from merino.jobs.wikipedia_offline_uploader.make_suggestions import (
@@ -223,3 +226,27 @@ def test_load_language_blocklist(tmp_path, rows, expected):
         (tmp_path / "en-latest.csv").write_text("\n".join(["title", *rows]))
 
     assert load_language_blocklist(tmp_path, "en") == expected
+
+
+def test_get_top_n_frequency_excludes_the_shared_and_language_blocklists(tmp_path):
+    """Test shared and language blocklisted titles are excluded."""
+    articles = [
+        # In `page_ignore.csv`.
+        {"article": "Main_Page", "views": 500},
+        # Stored with spaces in `page_ignore.csv`.
+        {"article": "Deaths_in_2027", "views": 400},
+        # In the language blocklist.
+        {"article": "Hercule_Poirot", "views": 300},
+        {"article": "Special:Search", "views": 200},
+        {"article": "April_Fools'_Day", "views": 100},
+    ]
+    (tmp_path / "en-20250618.json").write_text(json.dumps({"items": [{"articles": articles}]}))
+    blocklist_dir = tmp_path / "blocklists"
+    blocklist_dir.mkdir()
+    (blocklist_dir / "en-latest.csv").write_text(
+        "\n".join(["title", base64.b64encode(b"hercule_poirot").decode()])
+    )
+
+    result = get_top_n_frequency("en", 10, tmp_path, blocklist_dir)
+
+    assert result == [{"title": "April_Fools'_Day", "rank": 1, "views": 100}]

@@ -28,8 +28,8 @@ SAMPLE_ENGAGEMENT_DATA = EngagementData(
 
 @pytest.fixture(name="expected_block_list")
 def fixture_expected_block_list() -> set[str]:
-    """Return an expected block list."""
-    return {"Unsafe Content", "Blocked"}
+    """Return an expected block list of encoded "unsafe content" and "blocked"."""
+    return {"dW5zYWZlIGNvbnRlbnQ=", "YmxvY2tlZA=="}
 
 
 @pytest.fixture(name="wikipedia")
@@ -98,6 +98,22 @@ async def test_query_title_block_list(
     suggestions = await wikipedia.query(srequest(query, None, None, None))
 
     assert suggestions == []
+
+
+@pytest.mark.asyncio
+async def test_query_skips_encoding_with_an_empty_block_list(
+    wikipedia: Provider,
+    srequest: SuggestionRequestFixture,
+    mocker: MockerFixture,
+) -> None:
+    """Test that titles aren't encoded when the block list is empty."""
+    encode = mocker.patch("merino.providers.suggest.wikipedia.provider.encode_wikipedia_title")
+    wikipedia.title_block_list = set()
+
+    suggestions = await wikipedia.query(srequest("blocked", None, None, None))
+
+    assert [s.title for s in suggestions] == ["blocked"]
+    encode.assert_not_called()
 
 
 @pytest.mark.asyncio

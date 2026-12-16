@@ -490,6 +490,26 @@ def test_index_from_export_with_title_blocklist_content_filter(
     es_adapter.bulk.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    ["blocked", "title", "expected"],
+    [
+        ("bad_things", "Bad Things", True),
+        ("Bad Things", "bad_things", True),
+        ("deaths in 2027", "Deaths in 2027", True),
+        ("straße", "STRASSE", True),
+        ("bad_things", "Good Things", False),
+    ],
+    ids=["snake_case_entry", "spaced_entry", "spaced_both", "casefold", "no_match"],
+)
+def test_should_filter_matches_normalized_titles(
+    file_manager, es_adapter, article_blocklist, blocked, title, expected
+):
+    """Verify titles match regardless of underscores, spaces or case."""
+    indexer = Indexer("v1", article_blocklist, {blocked}, file_manager, es_adapter)
+
+    assert indexer._should_filter({"title": title}, blocklisted=False) is expected
+
+
 def test_index_from_export_records_titles_blocked_by_article_blocklist(
     indexer,
     file_manager,

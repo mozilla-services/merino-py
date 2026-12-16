@@ -32,7 +32,7 @@ At job runtime, the indexer reads the remote blocklist and creates a set of arti
 The article categories in the blocklist are chosen based off of analysis and best guesses of what could be considered _objectionable_ content, based off of Mozilla's values and brand image.
 Any modifications to the file should be done with careful consideration.
 
-The indexer also blocks titles that are defined in the `WIKIPEDIA_TITLE_BLOCKLIST` in the application, which is referenced below.  Any title that matches this blocklist is excluded from indexing.
+The indexer also blocks titles that are defined in the `WIKIPEDIA_TITLE_BLOCKLIST` in the application, which is referenced below, and in the `page_ignore.csv` and `dynamic_wikipedia_blocklist.csv` files in `apps/merino/merino/data/wikipedia/`, which it shares with the offline uploader.  Any title that matches these blocklists is excluded from indexing.
 
 ### Provider
 When queried, the Wikipedia provider reads the `WIKIPEDIA_TITLE_BLOCKLIST` when creating a `WikipediaSuggestion` and if the query matches a blocked title, the suggestion is not shown to the client.

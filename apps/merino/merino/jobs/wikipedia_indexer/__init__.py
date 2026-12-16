@@ -16,7 +16,11 @@ from merino.jobs.wikipedia_indexer.utils import (
     upload_blocked_titles,
 )
 from merino.search.elastic import ElasticSearchAdapter
-from merino.utils.blocklists import WIKIPEDIA_TITLE_BLOCKLIST
+from merino.utils.blocklists import (
+    WIKIPEDIA_TITLE_BLOCKLIST,
+    decode_wikipedia_title,
+    load_wikipedia_title_blocklist,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -139,7 +143,8 @@ def index(
     indexer = Indexer(
         index_version,
         article_blocklist,
-        WIKIPEDIA_TITLE_BLOCKLIST,
+        {decode_wikipedia_title(title) for title in WIKIPEDIA_TITLE_BLOCKLIST}
+        | load_wikipedia_title_blocklist(),
         file_manager,
         elasticsearch,
         follower_sync_timeout=follower_sync_timeout,

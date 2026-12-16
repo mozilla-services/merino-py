@@ -5,6 +5,8 @@
     reason = "test helpers panic on unexpected failures"
 )]
 
+mod common;
+
 use std::time::Duration;
 
 use axum::{
@@ -12,13 +14,21 @@ use axum::{
     body::Body,
     http::{Request, StatusCode, header},
 };
+use common::TestDb;
 use embroidery::{api::AppState, router};
 use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
+use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt as _;
 
+/// A router whose pool points at a closed port: every database check fails at once, and the
+/// endpoints that don't touch the database need no container.
 fn app() -> Router {
-    router(AppState::default(), Duration::from_secs(5))
+    let unreachable = PgPoolOptions::new()
+        .acquire_timeout(Duration::from_secs(1))
+        .connect_lazy("postgres://embroidery:embroidery@127.0.0.1:1/embroidery")
+        .unwrap();
+    router(AppState::new(unreachable), Duration::from_secs(5))
 }
 
 async fn get(app: Router, uri: &str) -> axum::response::Response {
@@ -41,13 +51,27 @@ async fn lbheartbeat_responds_with_empty_200() {
 }
 
 #[tokio::test]
-async fn heartbeat_responds_with_ok_status() {
-    let response = get(app(), "/__heartbeat__").await;
+async fn heartbeat_responds_with_ok_when_database_is_reachable() {
+    let db = TestDb::start().await;
+    let app = router(AppState::new(db.pool().clone()), Duration::from_secs(5));
+
+    let response = get(app, "/__heartbeat__").await;
 
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         body_json(response).await,
-        json!({ "status": "ok", "checks": {} })
+        json!({ "status": "ok", "checks": { "database": "ok" } })
+    );
+}
+
+#[tokio::test]
+async fn heartbeat_responds_with_503_when_database_is_unreachable() {
+    let response = get(app(), "/__heartbeat__").await;
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        body_json(response).await,
+        json!({ "status": "error", "checks": { "database": "error" } })
     );
 }
 

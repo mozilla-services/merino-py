@@ -9,6 +9,7 @@ from logging import Logger
 
 import requests
 
+from merino.utils.blocklists import normalize_wikipedia_title
 from merino.utils.gcs import initialize_storage_client
 
 # Timeout for downloading the category blocklist.
@@ -91,12 +92,8 @@ def load_article_blocklist(gcs_bucket: str, prefix: str, gcp_project: str) -> se
 
 
 def encode_offline_blocklist_title(title: str) -> str:
-    """Encode a title the way the offline uploader's `dynamic_wikipedia_blocklist.csv` stores it.
-
-    The title is snake cased (spaces become underscores, as in Wikipedia page view titles),
-    casefolded to match the uploader's case-insensitive comparison, then base64 encoded.
-    """
-    return base64.b64encode(title.replace(" ", "_").casefold().encode("utf-8")).decode("ascii")
+    """Normalize and base64 encode a title, as stored in `dynamic_wikipedia_blocklist.csv`."""
+    return base64.b64encode(normalize_wikipedia_title(title).encode("utf-8")).decode("ascii")
 
 
 def build_blocked_titles_csv(titles: Iterable[str]) -> str:
