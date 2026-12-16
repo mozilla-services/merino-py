@@ -28,6 +28,8 @@ class GameStatus(StrEnum):
     Canceled = "Canceled"
     Forfeit = "Forfeit"
     NotNecessary = "NotNecessary"
+    # any status not listed above.
+    Unknown = "Unknown"
 
 
 class SportCategory(StrEnum):
@@ -71,6 +73,9 @@ class FieldNames(BaseModel, frozen=True):
     )
     home_score: str = Field(default="HomeTeamScore", description="Home team score field.")
     away_score: str = Field(default="AwayTeamScore", description="Away team score field.")
+    updated: str = Field(
+        default="Updated", description="Last update field, in the league's timezone."
+    )
 
 
 class League(BaseModel, frozen=True):

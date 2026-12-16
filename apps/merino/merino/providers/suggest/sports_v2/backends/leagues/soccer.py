@@ -25,6 +25,7 @@ def soccer_v4_league(key: str, competition: str) -> League:
             home_team_id="GlobalHomeTeamId",
             away_team_id="GlobalAwayTeamId",
             team_id="GlobalTeamId",
+            updated="UpdatedUtc",
         ),
         category=SportCategory.Soccer,
     )
