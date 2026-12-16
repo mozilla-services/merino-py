@@ -143,6 +143,45 @@ def fixture_rs_attachment_raw_top_pick() -> str:
     )
 
 
+@pytest.fixture(name="rs_attachment_raw_blocked_redirects")
+def fixture_rs_attachment_raw_blocked_redirects() -> str:
+    """Raw attachment data with two records flagged `destination_url_has_blocked_redirects`,
+    whose full keywords are one edit apart so a fuzzy query matches both.
+    """
+    return json.dumps(
+        [
+            {
+                "id": 2,
+                "advertiser": "Example.org",
+                "click_url": "https://example.org/click/mozilla",
+                "impression_url": "https://example.org/impression/mozilla",
+                "full_keywords": [["firefox accounts", 3]],
+                "iab_category": "5 - Education",
+                "icon": "01",
+                "serp_categories": [],
+                "keywords": ["firefox", "firefox account", "firefox accounts"],
+                "title": "Mozilla Firefox Accounts",
+                "url": "https://example.org/target/mozfirefoxaccounts",
+                "destination_url_has_blocked_redirects": True,
+            },
+            {
+                "id": 3,
+                "advertiser": "Example.com",
+                "click_url": "https://example.com/click/mozilla",
+                "impression_url": "https://example.com/impression/mozilla",
+                "full_keywords": [["firefox accounta", 1]],
+                "iab_category": "5 - Education",
+                "icon": "01",
+                "serp_categories": [],
+                "keywords": ["firefox accounta"],
+                "title": "Mozilla Firefox Accounta",
+                "url": "https://example.com/target/mozfirefoxaccounta",
+                "destination_url_has_blocked_redirects": True,
+            },
+        ]
+    )
+
+
 @pytest.fixture(name="rs_attachment_raw_score")
 def fixture_rs_attachment_raw_score() -> str:
     """Raw attachment data with one record per `score` case, each under its own keyword."""
@@ -414,6 +453,31 @@ def fixture_adm_top_pick(
 ) -> Provider:
     """AdM Provider backed by a single entry whose `top_pick_prefix` is 'fire'."""
     return Provider(backend=backend_mock_top_pick, metrics_client=statsd_mock, **adm_parameters)
+
+
+@pytest.fixture(name="backend_mock_blocked_redirects")
+def fixture_backend_mock_blocked_redirects(
+    mocker: MockerFixture, rs_attachment_raw_blocked_redirects: str
+) -> Any:
+    """AdmBackend mock whose attachment is flagged for blocked redirects."""
+    backend_mock: Any = mocker.AsyncMock(spec=AdmBackend)
+    index_manager = AmpIndexManager()  # type: ignore[no-untyped-call]
+    index_manager.build(f"US/({FormFactor.DESKTOP.value},)", rs_attachment_raw_blocked_redirects)
+    backend_mock.fetch.return_value = SuggestionContent(
+        index_manager=index_manager,
+        icons={"01": "attachment-host/main-workspace/quicksuggest/icon-01"},
+    )
+    return backend_mock
+
+
+@pytest.fixture(name="adm_blocked_redirects")
+def fixture_adm_blocked_redirects(
+    backend_mock_blocked_redirects: Any, adm_parameters: dict[str, Any], statsd_mock: Any
+) -> Provider:
+    """AdM Provider backed by a single record flagged for blocked redirects."""
+    return Provider(
+        backend=backend_mock_blocked_redirects, metrics_client=statsd_mock, **adm_parameters
+    )
 
 
 @pytest.fixture(name="backend_mock_score")

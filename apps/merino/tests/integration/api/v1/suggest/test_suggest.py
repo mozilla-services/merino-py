@@ -112,6 +112,46 @@ def test_query_failure_exceeds_max_length(
     assert records[0].message == "HTTP 400: request validation error for path: /api/v1/suggest"
 
 
+@pytest.mark.parametrize(
+    ["url", "expected"],
+    [
+        ("/api/v1/suggest?q=sponsored", False),
+        ("/api/v1/suggest?q=sponsored&supports_redirect_ads=false", False),
+        ("/api/v1/suggest?q=sponsored&supports_redirect_ads=0", False),
+        ("/api/v1/suggest?q=sponsored&supports_redirect_ads=true", True),
+        ("/api/v1/suggest?q=sponsored&supports_redirect_ads=1", True),
+    ],
+    ids=["omitted", "false", "zero", "true", "one"],
+)
+def test_suggest_supports_redirect_ads_reaches_providers(
+    client: TestClient,
+    providers: Providers,
+    mocker: MockerFixture,
+    url: str,
+    expected: bool,
+) -> None:
+    """Test that the suggest endpoint passes the supports_redirect_ads parameter to the
+    provider, and that the parameter defaults to false.
+    """
+    spy = mocker.spy(providers["sponsored"], "query")
+
+    response = client.get(url)
+
+    assert response.status_code == 200
+    spy.assert_called_once()
+    assert spy.call_args.args[0].supports_redirect_ads == expected
+
+
+@pytest.mark.parametrize("value", ["", "maybe"], ids=["empty", "not-a-bool"])
+def test_suggest_supports_redirect_ads_invalid_value(client: TestClient, value: str) -> None:
+    """Test that a status code of 400 is returned for suggest endpoint calls with a
+    supports_redirect_ads parameter that is not a boolean.
+    """
+    response = client.get(f"/api/v1/suggest?q=sponsored&supports_redirect_ads={value}")
+
+    assert response.status_code == 400
+
+
 def test_suggest_duplicate_providers(client: TestClient) -> None:
     """Test to ensure that duplicated providers passed into the suggest endpoint do not
     result in a flood of responses that could result in Denial of Service. A duplicated
