@@ -58,6 +58,8 @@ pub struct PyAmpResult {
     pub suggestion_id: Option<String>,
     #[pyo3(get)]
     pub top_pick_prefix: Option<String>,
+    #[pyo3(get)]
+    pub destination_url_has_blocked_redirects: bool,
     /// How this result was matched. Stored as an enum for type safety; exposed
     /// to Python as a str ("exact"/"fuzzy") via the getter below.
     matched_via: MatchedVia,
@@ -80,6 +82,7 @@ impl From<AmpResult> for PyAmpResult {
             header_text: result.header_text,
             suggestion_id: result.suggestion_id,
             top_pick_prefix: result.top_pick_prefix,
+            destination_url_has_blocked_redirects: result.destination_url_has_blocked_redirects,
             // Default to Exact; the fuzzy fallback overrides this after conversion.
             matched_via: MatchedVia::Exact,
         }
