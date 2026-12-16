@@ -26,6 +26,7 @@ from merino.providers.widgets.iframed.backends.protocol import (
 
 
 BUCKET_NAME = "framed-widget"
+EMPTY_BUCKET_NAME = "framed-widget-quarantine-empty"
 RELEASES = ["1.0.20261030214548", "1.3.20261112182920", "1.4.0"]
 FOLDERS_TO_IGNORE = ["bak", "tmp"]
 FILES_TO_IGNORE = [
@@ -55,6 +56,16 @@ def fixture_framed_bucket(gcs_storage_client: Client) -> Generator[Bucket, None,
     # files that should be ignored - live at the root, not in a folder
     for file, type in FILES_TO_IGNORE:
         bucket.blob(f"{file}").upload_from_string("...", content_type=type)
+
+    yield bucket
+
+    bucket.delete(force=True)
+
+
+@pytest.fixture(name="empty_quarantine_bucket")
+def fixture_empty_quarantine_bucket(gcs_storage_client: Client) -> Generator[Bucket, None, None]:
+    """Create a quarantine bucket with no semver release folders."""
+    bucket = gcs_storage_client.create_bucket(EMPTY_BUCKET_NAME)
 
     yield bucket
 
@@ -241,6 +252,43 @@ class TestPromoteWidgetsLatestRelease:
         assert result == {"test-quarantine": "error"}
         process.assert_not_called()
         mock_capture_exception.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_skipped_when_quarantine_bucket_empty(
+        self,
+        backend: FramedWidgetsBackend,
+        empty_quarantine_bucket: Bucket,
+        caplog: LogCaptureFixture,
+    ) -> None:
+        """Verify a quarantine bucket without releases is skipped and not reported to Sentry."""
+        caplog.set_level(logging.INFO)
+        backend.widgets_manifest.append(
+            FramedWidgetGCS(
+                bucket_name="public-bucket",
+                quarantine_bucket_name=EMPTY_BUCKET_NAME,
+                cdn_host="empty.example.com",
+                enabled=True,
+                id="test-quarantine",
+                vendor="yahoo",
+            )
+        )
+
+        with (
+            patch.object(backend, "_process_release", new=AsyncMock()) as process,
+            patch(
+                "merino.providers.widgets.iframed.backends.framed.sentry_sdk.capture_exception"
+            ) as mock_capture_exception,
+        ):
+            result = await backend.promote_widgets()
+
+        assert result == {"test-quarantine": "skipped"}
+        process.assert_not_called()
+        mock_capture_exception.assert_not_called()
+
+        records = [r for r in caplog.records if r.message == "Quarantine bucket has no releases"]
+        assert len(records) == 1
+        assert records[0].__dict__["id"] == "test-quarantine"
+        assert records[0].__dict__["bucket"] == EMPTY_BUCKET_NAME
 
 
 class TestReleaseExistsInBucket:
