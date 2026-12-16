@@ -637,17 +637,54 @@ class TestPromoteWidgets:
         ]
 
     @pytest.mark.asyncio
-    async def test_error_when_latest_release_not_found(
+    async def test_returns_skipped_when_quarantine_bucket_empty(
         self,
         backend: FramedWidgetsBackend,
         manifest: list[FramedWidgetGCS],
         sentry: MagicMock,
         caplog: LogCaptureFixture,
     ) -> None:
-        """Verify a failed latest release lookup is reported and marks the widget as an error."""
+        """Verify an empty quarantine bucket returns 'skipped'."""
         backend.widgets_manifest = manifest
         caplog.set_level(logging.INFO)
         error = ValueError("No release folders found.")
+
+        with (
+            patch.object(
+                backend, "_get_latest_semver_from_gcs", new=AsyncMock(side_effect=[error, "2.0.0"])
+            ),
+            patch.object(
+                backend, "_process_release", new=AsyncMock(return_value="promoted")
+            ) as process,
+        ):
+            result = await backend.promote_widgets()
+
+        assert result == {"test1": "skipped", "test3": "promoted"}
+
+        # process should only be called for test3, as test1 raises before getting to that point
+        process.assert_awaited_once()
+
+        sentry.capture_exception.assert_not_called()
+        sentry.capture_message.assert_not_called()
+
+        records = [r for r in caplog.records if r.message == "Quarantine bucket has no releases"]
+
+        assert len(records) == 1
+        assert records[0].__dict__["id"] == "test1"
+        assert records[0].__dict__["bucket"] == "test quarantine bucket 1"
+
+    @pytest.mark.asyncio
+    async def test_error_when_release_lookup_fails(
+        self,
+        backend: FramedWidgetsBackend,
+        manifest: list[FramedWidgetGCS],
+        sentry: MagicMock,
+        caplog: LogCaptureFixture,
+    ) -> None:
+        """Verify returns 'error' when a GCS failure occurs."""
+        backend.widgets_manifest = manifest
+        caplog.set_level(logging.INFO)
+        error = RuntimeError("GCS failure")
 
         with (
             patch.object(
@@ -660,7 +697,10 @@ class TestPromoteWidgets:
             result = await backend.promote_widgets()
 
         assert result == {"test1": "error", "test3": "skipped"}
+
+        # process should only be called for test3, as test1 raises before getting to that point
         process.assert_awaited_once()
+
         sentry.capture_exception.assert_called_once_with(error)
         assert_single_sentry_event(sentry, caplog)
 
@@ -670,7 +710,6 @@ class TestPromoteWidgets:
         assert len(records) == 1
         assert records[0].__dict__["id"] == "test1"
         assert records[0].__dict__["bucket"] == "test quarantine bucket 1"
-        assert records[0].__dict__["release"] is None
 
     @pytest.mark.asyncio
     async def test_exception_does_not_stop_other_widgets(

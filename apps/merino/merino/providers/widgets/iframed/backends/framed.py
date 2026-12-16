@@ -222,19 +222,56 @@ class FramedWidgetsBackend:
 
         # widgets are processed one at a time.
         for widget in self.widgets_manifest:
-            # widgets without a quarantine bucket (e.g. travel and wrexhamAFC) are skipped for now.
+            # in case we have WIP widgets without a quarantine bucket
             if not widget.quarantine_bucket_name:
                 continue
 
             release: str | None = None
 
+            # try to get the latest release from the widget's quarantine
+            # bucket. note - a quarantine bucket, when first set up, may be empty,
+            # which will raise a ValueError.
             try:
                 release = await self._get_latest_semver_from_gcs(
                     bucket_name=widget.quarantine_bucket_name
                 )
+            except ValueError:
+                # just log that the quarantine bucket had no release. we don't
+                # need to send an error to sentry. also, move to the next iteration
+                # of the loop.
+                logger.info(
+                    "Quarantine bucket has no releases",
+                    extra={
+                        "id": widget.id,
+                        "bucket": widget.quarantine_bucket_name,
+                    },
+                )
+
+                results[widget.id] = "skipped"
+
+                continue
+            except Exception as ex:
+                # capture a GCS failure and treat as an error result, move to the next
+                # iteration of the loop.
+                logger.info(
+                    "Error promoting framed widget release",
+                    extra={
+                        "id": widget.id,
+                        "bucket": widget.quarantine_bucket_name,
+                        "error": str(ex),
+                    },
+                )
+
+                sentry_sdk.capture_exception(ex)
+
+                results[widget.id] = "error"
+
+                continue
+
+            try:
                 results[widget.id] = await self._process_release(widget, release)
             except Exception as ex:
-                # covers both the latest release lookup and any unexpected error processing it.
+                # cover any issue encountered while processing the release.
                 # if one widget fails, the remaining widgets will still be attempted to be processed.
                 logger.info(
                     "Error promoting framed widget release",
@@ -245,7 +282,9 @@ class FramedWidgetsBackend:
                         "error": str(ex),
                     },
                 )
+
                 sentry_sdk.capture_exception(ex)
+
                 results[widget.id] = "error"
 
         logger.info("Framed widget promotion results", extra={"results": results})
