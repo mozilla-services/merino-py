@@ -110,6 +110,18 @@ async def test_query_returns_empty_if_query_does_not_match_pattern(provider, geo
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["notaflight", "UA123"], ids=["unmatched", "known-flight"])
+async def test_query_times_the_matching_logic(provider, backend_mock, geolocation, query):
+    """Query should time the local matching for every query, matched or not."""
+    provider.flight_numbers = {"UA123"}
+    backend_mock.fetch_flight_details.return_value = None
+
+    await provider.query(SuggestionRequest(query=query, geolocation=geolocation))
+
+    provider.metrics_client.timeit.assert_called_once_with("providers.flightaware.query.logic")
+
+
+@pytest.mark.asyncio
 async def test_query_uses_get_flight_number_from_query_if_valid(provider, geolocation):
     """Query should call get_flight_number_from_query_if_valid and skip backend if it returns None."""
     with patch(
