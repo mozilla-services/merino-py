@@ -14,6 +14,11 @@ class FormFactor(Enum):
     DESKTOP = 0
     PHONE = 1
 
+    @property
+    def label(self) -> str:
+        """Return the lowercase name for index IDs, MARS requests and metrics, e.g. "desktop"."""
+        return self.name.lower()
+
 
 @dataclass(frozen=True)
 class SegmentKey:
@@ -24,7 +29,7 @@ class SegmentKey:
 
     def __str__(self) -> str:
         """Return the index ID used by `AmpIndexManager`, e.g. "US/desktop"."""
-        return f"{self.country}/{self.form_factor.name.lower()}"
+        return f"{self.country}/{self.form_factor.label}"
 
 
 class KeywordMetrics(BaseModel):

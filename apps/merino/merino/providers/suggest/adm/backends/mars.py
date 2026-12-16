@@ -228,7 +228,7 @@ class MarsBackend:
             MarsError: Failed request to the MARS API.
         """
         country = key.country
-        form_factor = key.form_factor.name.lower()
+        form_factor = key.form_factor.label
         tags = {"country": country, "form_factor": form_factor}
         headers: dict[str, str] = {}
         if key in self.etags:
