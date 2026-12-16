@@ -65,7 +65,7 @@ def _parse_rows[T: BaseModel](
         except ValidationError:
             skipped += 1
     if skipped:
-        logger.warning(
+        logger.error(
             "Skipped invalid SportsDataIO rows",
             extra={"league": league.key, "model": model.__name__, "skipped": skipped},
         )
@@ -80,6 +80,8 @@ def parse_teams(rows: list[dict[str, Any]], league: League) -> list[TeamRow]:
 
 def parse_games(rows: list[dict[str, Any]], league: League) -> list[GameRow]:
     """Return the valid game rows from a schedule or scores response."""
+    scheduled_rows = [row for row in rows if row.get("DateTime") is not None]
+
     fields = league.fields
     field_map = {
         fields.game_id: "id",
@@ -89,7 +91,7 @@ def parse_games(rows: list[dict[str, Any]], league: League) -> list[GameRow]:
         fields.away_score: "away_score",
         fields.updated: "updated",
     }
-    games = _parse_rows(GameRow, rows, field_map, league)
+    games = _parse_rows(GameRow, scheduled_rows, field_map, league)
     return games
 
 

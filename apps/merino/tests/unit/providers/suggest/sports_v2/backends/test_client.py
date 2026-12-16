@@ -154,21 +154,35 @@ def test_parse_games_reads_league_update_field(league: League, row: dict[str, An
 
 
 def test_parse_skips_invalid_rows(caplog: pytest.LogCaptureFixture) -> None:
-    """Test that invalid rows are skipped with one warning, and valid rows are kept."""
+    """Test that invalid rows are skipped with one error, and valid rows are kept."""
     kickoff = "2026-12-15T19:00:00"
     rows: list[dict[str, Any]] = [
         {"GlobalGameID": 1, "Status": "Scheduled", "DateTime": kickoff},
         {"GlobalGameID": 2, "DateTime": kickoff},
         {"GlobalGameID": "not a number", "Status": "Scheduled", "DateTime": kickoff},
-        {"GlobalGameID": 3, "Status": "Canceled", "DateTime": None, "Deleted": True},
     ]
 
     games = parse_games(rows, NHL)
 
     assert [game.id for game in games] == [1]
     [record] = caplog.records
-    assert record.message == "Skipped invalid SportsDataIO rows"
-    assert (record.__dict__["league"], record.__dict__["skipped"]) == ("nhl", 3)
+    assert (record.levelname, record.message) == ("ERROR", "Skipped invalid SportsDataIO rows")
+    assert (record.__dict__["league"], record.__dict__["skipped"]) == ("nhl", 2)
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"GameID": 1, "Status": "Canceled", "DateTime": None, "Deleted": True},
+        {"GameID": 2, "Status": "Postponed"},
+    ],
+    ids=["null_kickoff", "missing_kickoff"],
+)
+def test_parse_games_drops_games_without_kickoff(
+    row: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test that games without a kickoff time are dropped."""
+    assert parse_games([row], MLB) == []
 
 
 def test_to_team_builds_search_terms_name_and_colors() -> None:
