@@ -18,7 +18,7 @@ NFL = League(
     scores_endpoint="ScoresByDate/{date}",
     timezone=ZoneInfo("America/New_York"),
     window=timedelta(weeks=2),
-    fields=FieldNames(home_score="HomeScore", away_score="AwayScore"),
+    fields=FieldNames(home_score="HomeScore", away_score="AwayScore", updated="LastUpdated"),
     category=SportCategory.Football,
     logo_category=LogoCategory.NFL,
 )
