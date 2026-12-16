@@ -83,10 +83,9 @@ async def test_credentials():
     test_settings = LazySettings()
     test = ElasticCredentials(settings=test_settings)
     assert not test.validate()
-    test_settings.providers = LazySettings()
-    test_settings.providers.wikipedia = LazySettings()
-    test_settings.providers.wikipedia.es_url = "http://127.0.0.1:9200"
-    test_settings.providers.wikipedia.es_api_key = "test_key"
+    test_settings.elasticsearch = LazySettings()
+    test_settings.elasticsearch.url = "http://127.0.0.1:9200"
+    test_settings.elasticsearch.api_key = "test_key"
     test = ElasticCredentials(settings=test_settings)
     assert test.validate()
     test_settings = LazySettings()

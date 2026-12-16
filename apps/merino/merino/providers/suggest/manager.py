@@ -226,8 +226,8 @@ def _create_provider(provider_id: str, setting: Settings) -> BaseProvider:
                 backend=(
                     (
                         ElasticBackend(
-                            api_key=setting.es_api_key,
-                            url=setting.es_url,
+                            api_key=settings.elasticsearch.api_key,
+                            url=settings.elasticsearch.url,
                             metrics_client=get_metrics_client(),
                         )
                     )

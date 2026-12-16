@@ -42,11 +42,13 @@ sports = ["NBA", "NHL", "EPL", "UCL"]
 cache = "redis"
 api_key = "abc123"
 
+[development.elasticsearch]
+url = "http://localhost:9200"
+# Unused, just needs to be non-empty
+api_key = "local"
+
 [development.providers.wikipedia]
 backend = "elasticsearch"
-es_url = "http://localhost:9200"
-# Unused, just needs to be non-empty
-es_api_key = "local"
 
 [development.providers.sports]
 enabled_by_default = true
