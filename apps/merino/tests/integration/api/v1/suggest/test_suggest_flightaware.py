@@ -101,6 +101,36 @@ def test_suggest_with_flight_summary(
     )
 
 
+def test_suggest_with_full_airline_name(
+    client: TestClient,
+    backend_mock: Any,
+    flight_summary: list[FlightSummary],
+) -> None:
+    """Test that the suggest endpoint resolves a full airline name and number to its flight."""
+    backend_mock.fetch_flight_details.return_value = flight_summary
+
+    response = client.get("/api/v1/suggest?q=United Airlines 123&providers=flightaware")
+
+    assert response.status_code == 200
+    body = response.json()
+
+    suggestions = TypeAdapter(list[BaseSuggestion]).validate_python(body["suggestions"])
+    assert len(suggestions) == 1
+    backend_mock.fetch_flight_details.assert_called_once_with("UA123")
+
+
+def test_suggest_with_short_airline_name_returns_no_suggestions(
+    client: TestClient,
+    backend_mock: Any,
+) -> None:
+    """Test that the suggest endpoint returns nothing for an airline name that is not listed."""
+    response = client.get("/api/v1/suggest?q=united 123&providers=flightaware")
+
+    assert response.status_code == 200
+    assert response.json()["suggestions"] == []
+    backend_mock.fetch_flight_details.assert_not_called()
+
+
 def test_circuit_breaker_with_backend_error_flight(
     client: TestClient,
     backend_mock: Any,
