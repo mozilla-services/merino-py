@@ -34,6 +34,7 @@ from merino.curated_recommendations.protocol import (
 from merino.providers.manifest.backends.protocol import ManifestData
 from merino.exceptions import BackendError
 from merino.providers.suggest.adm.backends.mars import MarsBackend
+from merino.providers.suggest.adm.backends.protocol import FormFactor, SegmentKey
 from merino.providers.suggest.amo.addons_data import ADDON_KEYWORDS
 from merino.providers.suggest.top_picks.backends.filemanager import GetFileResultCode
 from merino.providers.suggest.top_picks.backends.top_picks import (
@@ -226,7 +227,7 @@ async def get_adm_queries(
     for country in countries:
         for form_factor in form_factors:
             raw = await backend.get_suggestion_data(
-                country, form_factor, f"{country}/{form_factor}"
+                SegmentKey(country, FormFactor[form_factor.upper()])
             )
             if raw is None:
                 continue

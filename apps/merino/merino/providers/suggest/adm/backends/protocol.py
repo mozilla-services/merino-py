@@ -1,13 +1,11 @@
 """Protocol for the AdM provider backends."""
 
+from dataclasses import dataclass
 from enum import Enum
 from typing import Optional, Protocol
 
 from pydantic import BaseModel, ConfigDict, model_validator
 from moz_merino_ext.amp import AmpIndexManager
-
-SegmentType = tuple[int]
-IndexType = dict[str, dict[SegmentType, tuple[int, int]]]
 
 
 class FormFactor(Enum):
@@ -15,6 +13,23 @@ class FormFactor(Enum):
 
     DESKTOP = 0
     PHONE = 1
+
+    @property
+    def label(self) -> str:
+        """Return the lowercase name for index IDs, MARS requests and metrics, e.g. "desktop"."""
+        return self.name.lower()
+
+
+@dataclass(frozen=True)
+class SegmentKey:
+    """Identifies one segment, a country and form factor, which has its own AMP index."""
+
+    country: str
+    form_factor: FormFactor
+
+    def __str__(self) -> str:
+        """Return the index ID used by `AmpIndexManager`, e.g. "US/desktop"."""
+        return f"{self.country}/{self.form_factor.label}"
 
 
 class KeywordMetrics(BaseModel):
