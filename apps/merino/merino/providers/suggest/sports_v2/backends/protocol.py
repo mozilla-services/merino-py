@@ -1,10 +1,13 @@
 """Models and types for the sports provider."""
 
+from datetime import timedelta
 from enum import StrEnum
+from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, BaseModel, Field, HttpUrl
 
 from merino.exceptions import BackendError
+from merino.utils.logos import LogoCategory
 
 
 class GameStatus(StrEnum):
@@ -42,10 +45,58 @@ class SportCategory(StrEnum):
     Misc = "misc"
 
 
+class LogoLookup(StrEnum):
+    """Which team field a league's logos are stored under."""
+
+    TeamKey = "team_key"
+    GlobalTeamId = "global_team_id"
+
+
+class FieldNames(BaseModel, frozen=True):
+    """SportsDataIO field names that differ between leagues.
+
+    The defaults are the names most leagues use.
+    """
+
+    game_id: str = Field(default="GlobalGameID", description="Game ID field.")
+    home_team_id: str = Field(
+        default="GlobalHomeTeamID", description="Home team ID field on a game."
+    )
+    away_team_id: str = Field(
+        default="GlobalAwayTeamID", description="Away team ID field on a game."
+    )
+    team_id: str = Field(
+        default="GlobalTeamID",
+        description="ID field on a team. A game's home and away team IDs point to it.",
+    )
+    home_score: str = Field(default="HomeTeamScore", description="Home team score field.")
+    away_score: str = Field(default="AwayTeamScore", description="Away team score field.")
+
+
+class League(BaseModel, frozen=True):
+    """Settings unique to each league, such as endpoints, field names and timezone."""
+
+    key: str = Field(description="Unique identifier of the league, e.g. 'nba'.")
+    base_url: str = Field(description="SportsDataIO base URL for the league's API.")
+    teams_endpoint: str = Field(description="Path to fetch the league's teams.")
+    schedules_endpoint: str = Field(description="Path to fetch the season's schedule.")
+    scores_endpoint: str = Field(description="Path to fetch scores.")
+    timezone: ZoneInfo = Field(description="Timezone SportsDataIO uses for the league's dates.")
+    window: timedelta = Field(description="How far back and ahead of now to keep games.")
+    fields: FieldNames = Field(default=FieldNames(), description="SportsDataIO field names.")
+    category: SportCategory = Field(description="General type of sport.")
+    logo_category: LogoCategory | None = Field(
+        default=None, description="Logo category. None when the league has no logos."
+    )
+    logo_lookup: LogoLookup = Field(
+        default=LogoLookup.TeamKey, description="Which team field logos are stored under."
+    )
+
+
 class Team(BaseModel):
     """A team taking part in a game."""
 
-    id: int = Field(description="SportsDataIO global team ID")
+    id: int = Field(description="SportsDataIO team ID.")
     key: str = Field(description="Short code from SportsDataIO, e.g. 'SF'.")
     name: str = Field(description="Full name of the team, e.g. 'San Francisco 49ers'.")
     colors: list[str] = Field(description="Hex colors, primary first.")
@@ -57,7 +108,7 @@ class Team(BaseModel):
 class Game(BaseModel):
     """A game, as stored in the sports index."""
 
-    id: int = Field(description="SportsDataIO global game ID.")
+    id: int = Field(description="SportsDataIO game ID.")
     league: str = Field(description="Key of the league in the league registry, e.g. 'nba'.")
     kickoff: AwareDatetime = Field(description="Start time, in UTC.")
     status: GameStatus = Field(description="Game status from SportsDataIO.")

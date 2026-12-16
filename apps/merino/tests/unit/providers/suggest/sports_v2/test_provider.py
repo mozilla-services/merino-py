@@ -10,6 +10,7 @@ from pytest_mock import MockerFixture
 from merino.configs import settings
 from merino.providers.suggest.manager import _create_provider
 from merino.providers.suggest.sports.provider import SportsDataProvider
+from merino.providers.suggest.sports_v2.backends.leagues import NHL, UCL
 from merino.providers.suggest.sports_v2.provider import Provider
 from tests.unit.types import SuggestionRequestFixture
 
@@ -39,10 +40,30 @@ def test_provider_uses_sports_v2_settings(mocker: MockerFixture) -> None:
     assert provider.enabled_by_default == settings.providers.sports.enabled_by_default
 
 
+def test_provider_gets_leagues_from_config(mocker: MockerFixture) -> None:
+    """Test that the provider gets the leagues listed in the sports_v2 settings."""
+    mocker.patch.dict(settings.providers.sports_v2, {"enabled": True, "leagues": ["nhl", "ucl"]})
+
+    provider = _create_provider("sports", settings.providers.sports)
+
+    assert isinstance(provider, Provider)
+    assert provider.leagues == [NHL, UCL]
+
+
+def test_unknown_league_stops_startup(mocker: MockerFixture) -> None:
+    """Test that an unknown league in the sports_v2 settings stops the provider loading."""
+    mocker.patch.dict(settings.providers.sports_v2, {"enabled": True, "leagues": ["nhl", "nbaa"]})
+
+    with pytest.raises(ValueError, match="nbaa"):
+        _create_provider("sports", settings.providers.sports)
+
+
 @pytest.mark.asyncio
 async def test_query_returns_no_suggestions(srequest: SuggestionRequestFixture) -> None:
     """Test that the placeholder provider returns no suggestions."""
-    provider = Provider(name="sports", enabled_by_default=True, query_timeout_sec=0.3)
+    provider = Provider(
+        name="sports", enabled_by_default=True, query_timeout_sec=0.3, leagues=[NHL]
+    )
     await provider.initialize()
 
     assert await provider.query(srequest("oilers game")) == []
