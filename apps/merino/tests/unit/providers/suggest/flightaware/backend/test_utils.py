@@ -906,6 +906,16 @@ def test_is_valid_flight_keyword_pattern(description, query, expected):
         ("tracker trigger after number", "ac100 tracker", {}, "AC100"),
         ("arrival trigger after number", "ac100 arrival", {}, "AC100"),
         ("non-trigger word after number", "ac100 recipe", {}, None),
+        ("flight prefix before spaced code", "flight aa 100", {}, "AA100"),
+        ("letter-digit code with space is not matched whole", "b6 123", {}, None),
+        ("two trigger phrases after number", "ua123 arrival status", {}, None),
+        ("unlisted word after number", "ua123 arrival time", {}, None),
+        (
+            "extra word after airline name and number",
+            "united airlines 123 status",
+            {"united airlines": "UA"},
+            None,
+        ),
     ],
 )
 def test_get_flight_number_from_query_if_valid(description, query, mapping, expected):
@@ -916,6 +926,23 @@ def test_get_flight_number_from_query_if_valid(description, query, mapping, expe
     ):
         result = get_flight_number_from_query_if_valid(query)
         assert result == expected, f"Failed: {description} (input: '{query}')"
+
+
+@pytest.mark.parametrize(
+    "description, query, expected",
+    [
+        ("full airline name", "american airlines 100", "AA100"),
+        ("another full airline name", "united airlines 123", "UA123"),
+        ("full airline name with extra spaces", "jetblue   airways 123", "B6123"),
+        ("short airline name is not listed", "united 123", None),
+        ("short airline name is not listed (american)", "american 100", None),
+        ("extra word after listed name", "united airlines 123 status", None),
+    ],
+)
+def test_get_flight_number_from_query_if_valid_real_airline_list(description, query, expected):
+    """Test get_flight_number_from_query_if_valid against the real airline name list."""
+    result = get_flight_number_from_query_if_valid(query)
+    assert result == expected, f"Failed: {description} (input: '{query}')"
 
 
 @pytest.mark.parametrize(
