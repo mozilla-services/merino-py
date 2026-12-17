@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from merino.providers.suggest.sports_v2.backends.protocol import (
     FieldNames,
     League,
+    SeasonRule,
     SportCategory,
 )
 
@@ -18,6 +19,8 @@ def soccer_v4_league(key: str, competition: str) -> League:
         teams_endpoint=f"Teams/{competition}",
         schedules_endpoint=f"SchedulesBasic/{competition}/{{season}}",
         scores_endpoint=f"ScoresBasic/{competition}/{{date}}",
+        season_endpoint=f"CompetitionDetails/{competition}",
+        season_rule=SeasonRule.CompetitionDetails,
         timezone=ZoneInfo("UTC"),
         window=timedelta(weeks=2),
         fields=FieldNames(

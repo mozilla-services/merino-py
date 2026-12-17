@@ -1,6 +1,6 @@
 """Models and types for the sports provider."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
@@ -54,6 +54,15 @@ class LogoLookup(StrEnum):
     GlobalTeamId = "global_team_id"
 
 
+class SeasonRule(StrEnum):
+    """How a league's current season is found."""
+
+    # `CurrentSeason`, with a regular season and postseason schedule each year.
+    CurrentSeason = "current_season"
+    # `CompetitionDetails`, with one schedule each season.
+    CompetitionDetails = "competition_details"
+
+
 class FieldNames(BaseModel, frozen=True):
     """SportsDataIO field names that differ between leagues.
 
@@ -86,6 +95,12 @@ class League(BaseModel, frozen=True):
     teams_endpoint: str = Field(description="Path to fetch the league's teams.")
     schedules_endpoint: str = Field(description="Path to fetch the season's schedule.")
     scores_endpoint: str = Field(description="Path to fetch scores.")
+    season_endpoint: str = Field(
+        default="CurrentSeason", description="Path to fetch the current season."
+    )
+    season_rule: SeasonRule = Field(
+        default=SeasonRule.CurrentSeason, description="How the current season is found."
+    )
     timezone: ZoneInfo = Field(description="Timezone SportsDataIO uses for the league's dates.")
     window: timedelta = Field(description="How far back and ahead of now to keep games.")
     fields: FieldNames = Field(default=FieldNames(), description="SportsDataIO field names.")
@@ -96,6 +111,49 @@ class League(BaseModel, frozen=True):
     logo_lookup: LogoLookup = Field(
         default=LogoLookup.TeamKey, description="Which team field logos are stored under."
     )
+
+
+class TeamRow(BaseModel):
+    """The SportsDataIO team fields we use."""
+
+    id: int
+    key: str = Field(validation_alias="Key")
+    name: str = Field(validation_alias="Name")
+    full_name: str | None = Field(default=None, validation_alias="FullName")
+    city: str | None = Field(default=None, validation_alias="City")
+    nickname1: str | None = Field(default=None, validation_alias="Nickname1")
+    nickname2: str | None = Field(default=None, validation_alias="Nickname2")
+    nickname3: str | None = Field(default=None, validation_alias="Nickname3")
+    primary_color: str | None = Field(default=None, validation_alias="PrimaryColor")
+    secondary_color: str | None = Field(default=None, validation_alias="SecondaryColor")
+    tertiary_color: str | None = Field(default=None, validation_alias="TertiaryColor")
+    quaternary_color: str | None = Field(default=None, validation_alias="QuaternaryColor")
+
+
+class GameRow(BaseModel):
+    """The SportsDataIO game fields we use, from a schedule or scores response."""
+
+    id: int
+    status: str = Field(validation_alias="Status")
+    home_team_id: int | None = None
+    away_team_id: int | None = None
+    home_score: int | None = None
+    away_score: int | None = None
+    kickoff: datetime = Field(validation_alias="DateTime")
+    updated: datetime | None = None
+    deleted: bool = Field(default=False, validation_alias="Deleted")
+
+
+class SeasonRow(BaseModel):
+    """The season year returned by SportsDataIO."""
+
+    season: int = Field(validation_alias="Season")
+
+
+class CompetitionDetailsRow(BaseModel):
+    """The current season from `CompetitionDetails` response."""
+
+    current_season: SeasonRow | None = Field(validation_alias="CurrentSeason")
 
 
 class Team(BaseModel):
