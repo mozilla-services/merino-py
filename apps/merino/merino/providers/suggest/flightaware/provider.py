@@ -129,10 +129,10 @@ class Provider(BaseProvider):
         # Times the local matching only, so it excludes the cache and FlightAware calls below.
         with self.metrics_client.timeit(f"providers.{self.name}.query.logic"):
             flight_number = get_flight_number_from_query_if_valid(request.query)
-            is_known_flight = flight_number is not None and flight_number in self.flight_numbers
+            if flight_number is None:
+                return []
+            is_known_flight = flight_number in self.flight_numbers
 
-        if flight_number is None:
-            return []
         if is_known_flight:
             self.metrics_client.increment(f"providers.{self.name}.flight_no_pattern.match_count")
 
