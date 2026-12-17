@@ -70,7 +70,9 @@ by them in Merino:
 
 ## Metrics
 
-Merino metrics are reported as [Statsd][] metrics.
+Use OpenTelemetry metrics for all new metrics. See
+[Tracing and OpenTelemetry Metrics](./tracing-and-otel-metrics.md). The older
+metrics are [Statsd][] metrics.
 
 [statsd]: https://www.datadoghq.com/blog/statsd/.
 

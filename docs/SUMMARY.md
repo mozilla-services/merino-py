@@ -17,6 +17,7 @@
   - [Content Moderation](./dev/content-moderation.md)
   - [Dependencies](./dev/dependencies.md)
   - [Logging and Metrics](./dev/logging-and-metrics.md)
+  - [Tracing and OpenTelemetry Metrics](./dev/tracing-and-otel-metrics.md)
   - [Middlewares](./dev/middlewares.md)
   - [Feature Flags](./dev/feature_flags.md)
   - [Release Process](./dev/release-process.md)
