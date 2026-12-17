@@ -126,11 +126,14 @@ class Provider(BaseProvider):
         eventually be propagated to the provider consumer (i.e. the API handler) and be
         handled there.
         """
-        flight_number = get_flight_number_from_query_if_valid(request.query)
+        # Times the local matching only, so it excludes the cache and FlightAware calls below.
+        with self.metrics_client.timeit(f"providers.{self.name}.query.logic"):
+            flight_number = get_flight_number_from_query_if_valid(request.query)
+            if flight_number is None:
+                return []
+            is_known_flight = flight_number in self.flight_numbers
 
-        if flight_number is None:
-            return []
-        if flight_number in self.flight_numbers:
+        if is_known_flight:
             self.metrics_client.increment(f"providers.{self.name}.flight_no_pattern.match_count")
 
             result = await self.backend.fetch_flight_details(flight_number)
