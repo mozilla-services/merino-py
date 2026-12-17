@@ -14,6 +14,8 @@ from pydantic import ValidationError
 from merino_common.models.suggest_logging import (
     MozlogDataModel,
     SanitizedSearchTermLog,
+    SearchTermsSubmission,
+    SUBMISSION_ONLY_FIELDS,
     SuggestLogDataModel,
     SuggestRequestParams,
 )
@@ -126,12 +128,20 @@ def _request_params(**overrides: Any) -> SuggestRequestParams:
     return SuggestRequestParams(**(fields | overrides))
 
 
-def test_suggest_log_data_model_omits_submitted_at():
-    """Ensure `submitted_at` never reaches the `web.suggest.request` record.
+def test_suggest_log_data_model_omits_submission_only_fields():
+    """Ensure submission-only fields never reach the `web.suggest.request` record.
 
-    The field rides along on `SuggestRequestParams` for the search term submission path,
+    The fields ride along on `SuggestRequestParams` for the search term submission path,
     so this record's fixed downstream schema is kept intact by an explicit exclusion.
     """
+    submission_only = {
+        "submitted_at": datetime(2022, 12, 18, tzinfo=timezone.utc),
+        "locale": "fr-CA",
+        "requested_country": "CA",
+        "requested_region": "QC,XX",
+        "requested_city": "Montreal",
+    }
+    assert set(submission_only) == SUBMISSION_ONLY_FIELDS
     log_data = SuggestLogDataModel(
         sensitive=True,
         mozlog=MozlogDataModel(
@@ -140,10 +150,17 @@ def test_suggest_log_data_model_omits_submitted_at():
             path="/api/v1/suggest",
             method="GET",
         ),
-        request_params=_request_params(submitted_at=datetime(2022, 12, 18, tzinfo=timezone.utc)),
+        request_params=_request_params(**submission_only),
     )
 
-    assert "submitted_at" not in log_data.model_dump()
+    dumped = log_data.model_dump()
+    assert SUBMISSION_ONLY_FIELDS.isdisjoint(dumped)
+    # They still reach merino-fleece in the search term submission.
+    submitted = SearchTermsSubmission(search_terms=[log_data.request_params]).model_dump()
+    assert submitted["search_terms"][0]["locale"] == "fr-CA"
+    assert submitted["search_terms"][0]["requested_country"] == "CA"
+    assert submitted["search_terms"][0]["requested_region"] == "QC,XX"
+    assert submitted["search_terms"][0]["requested_city"] == "Montreal"
 
 
 @pytest.mark.parametrize(

@@ -137,6 +137,11 @@ header_character_max = 100
 # in this case the total string length count for the suggestion query.
 query_character_max = 500
 
+# MERINO_WEB__API__V1__LOCALE_CHARACTER_MAX
+# A non-negative integer that limits the string character length of the `locale`
+# query parameter (a BCP 47 tag, e.g. "en-US").
+locale_character_max = 35
+
 
 [default.metrics]
 # Settings for Statsd/Datadog style metrics reporting.

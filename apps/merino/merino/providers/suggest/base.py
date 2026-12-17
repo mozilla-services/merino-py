@@ -21,6 +21,7 @@ class SuggestionRequest(BaseModel):
     city: str | None = None
     region: str | None = None
     country: str | None = None
+    locale: str | None = None
     user_agent: UserAgent | None = None
     source: str | None = None
     is_soft_pii: bool = False

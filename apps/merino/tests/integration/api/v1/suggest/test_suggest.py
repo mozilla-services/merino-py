@@ -533,3 +533,79 @@ def test_suggest_metrics(
         (call.args[0], call.args[3]) for call in report.call_args_list
     ]
     assert metric_keys == expected_metric_keys
+
+
+@pytest.mark.parametrize(
+    ("params", "expected_country", "expected_region", "expected_city", "expected_locale"),
+    [
+        ("", None, None, None, None),
+        ("&country=CA", "CA", None, None, None),
+        ("&locale=fr-CA", None, None, None, "fr-CA"),
+        ("&city=Montreal&region=QC", None, "QC", "Montreal", None),
+        (
+            "&city=Montreal&region=QC,XX&country=CA&locale=fr-CA",
+            "CA",
+            "QC,XX",
+            "Montreal",
+            "fr-CA",
+        ),
+        ("&locale=&region=&city=", None, None, None, None),
+    ],
+    ids=[
+        "none",
+        "country_only",
+        "locale_only",
+        "partial_triple",
+        "full_triple_and_locale",
+        "empty_values",
+    ],
+)
+def test_suggest_location_and_locale_params_pass_through(
+    client: TestClient,
+    providers: Providers,
+    mocker: MockerFixture,
+    params: str,
+    expected_country: str | None,
+    expected_region: str | None,
+    expected_city: str | None,
+    expected_locale: str | None,
+) -> None:
+    """Test that `country`, `region`, `city`, and `locale` are passed through to providers
+    on the suggestion request exactly as sent, with no defaults, so providers can tell
+    whether a value was set by the client. A partial location is accepted when the weather
+    provider is not requested.
+    """
+    spy = mocker.spy(providers["sponsored"], "query")
+
+    response = client.get(f"/api/v1/suggest?q=sponsored&providers=sponsored{params}")
+
+    assert response.status_code == 200
+    srequest = spy.call_args.args[0]
+    assert srequest.country == expected_country
+    assert srequest.region == expected_region
+    assert srequest.city == expected_city
+    assert srequest.locale == expected_locale
+
+
+@pytest.mark.parametrize(
+    "params",
+    ["&country=CA", "&city=Montreal&country=CA", "&city=Montreal&region=QC"],
+    ids=["country_only", "missing_region", "missing_country"],
+)
+def test_suggest_incomplete_location_without_weather_keeps_geolocation(
+    client: TestClient,
+    providers: Providers,
+    mocker: MockerFixture,
+    params: str,
+) -> None:
+    """Test that an incomplete `city`/`region`/`country` triple is accepted for non-weather
+    providers and does not override the IP-derived geolocation.
+    """
+    spy = mocker.spy(providers["sponsored"], "query")
+
+    response = client.get(f"/api/v1/suggest?q=sponsored&providers=sponsored{params}")
+
+    assert response.status_code == 200
+    geolocation = spy.call_args.args[0].geolocation
+    assert geolocation.city != "Montreal"
+    assert geolocation.regions != ["QC"]

@@ -104,6 +104,7 @@ QUERY_CHARACTER_MAX = settings.web.api.v1.query_character_max
 CLIENT_VARIANT_CHARACTER_MAX = settings.web.api.v1.client_variant_character_max
 HEADER_CHARACTER_MAX = settings.web.api.v1.header_character_max
 WEATHER_PROVIDER = settings.providers.accuweather.backend
+LOCALE_CHARACTER_MAX = settings.web.api.v1.locale_character_max
 SOURCE_TYPE = Literal["urlbar", "newtab", "unknown"]
 
 MANIFEST_TTL_SEC = settings.runtime.default_manifest_response_ttl_sec
@@ -120,6 +121,7 @@ async def suggest(
     request: Request,
     q: Annotated[str, Query(max_length=QUERY_CHARACTER_MAX)],
     country: Annotated[str | None, Query(max_length=2, min_length=2)] = None,
+    locale: Annotated[str | None, Query(max_length=LOCALE_CHARACTER_MAX)] = None,
     region: Annotated[str | None, Query(max_length=QUERY_CHARACTER_MAX)] = None,
     city: Annotated[str | None, Query(max_length=QUERY_CHARACTER_MAX)] = None,
     source: Annotated[SOURCE_TYPE, Query(max_length=QUERY_CHARACTER_MAX)] = "unknown",
@@ -149,9 +151,10 @@ async def suggest(
     - `city`: [Optional] City name. E.g. “New York”. If provided,
         Accuweather provider returns weather suggestions based on this city. Note: If provided,
         `region` and `country` must also be provided to successfully return weather suggestions.
-    - `country`: [Optional] ISO 3166-2 country code. E.g.: “US”. If provided,
-        Accuweather provider returns weather suggestions based on this country. Note: If provided,
+    - `country`: [Optional] ISO 3166-2 country code. E.g.: “US”. If provided together with
+        `city` and `region`, Accuweather provider returns weather suggestions based on this country. Note: If provided,
         `city` and `region` must also be provided to successfully return weather suggestions.
+    - `locale`: [Optional] The user's locale as a BCP 47 tag. E.g.: “en-US”.
     - `region`: [Optional] Comma separated string of subdivision code(s). This may contain FIPs codes
         and/or iso codes. If provided, Accuweather provider will try to return weather suggestions based on this region(s).
         Note: If provided,`city` and `country` must also be provided to successfully return weather suggestions.
@@ -271,7 +274,16 @@ async def suggest(
     query_timeouts: list[float] = []
     languages = get_accepted_languages(accept_language)
 
-    validate_suggest_custom_location_params(city, region, country, source)
+    locale = locale or None
+    region = region or None
+    city = city or None
+
+    # The `city`/`region`/`country` triple is a custom location for the weather provider, so it
+    # must be complete (or entirely omitted) whenever weather is requested.
+    if any(isinstance(p, WeatherProvider) for p in search_from):
+        validate_suggest_custom_location_params(city, region, country, source)
+    # Overrides the IP-derived geolocation only when all of `city`, `region`, and `country`
+    # are present; otherwise the geolocation from the middleware is used as is.
     geolocation = refine_geolocation_for_suggestion(request, city, region, country)
     client_variants_list = client_variants.split(",") if client_variants else []
 
@@ -296,6 +308,10 @@ async def suggest(
             geolocation=geolocation,
             request_type=request_type,
             languages=languages,
+            country=country,
+            region=region,
+            city=city,
+            locale=locale,
             user_agent=user_agent,
             source=source,
             is_soft_pii=is_soft_pii,
