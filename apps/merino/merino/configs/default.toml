@@ -689,6 +689,10 @@ url = ""
 # Elasticsearch API key the ingester writes with. Only set for the ingester's pod.
 write_api_key = ""
 
+# MERINO_PROVIDERS__SPORTS_V2__ES__INDEX
+# The index the ingester writes games to and the provider searches.
+index = "sports-games"
+
 [default.manifest]
 # MERINO_PROVIDERS__MANIFEST__CRON_INTERVAL_SEC
 # The interval of the ManifestFilemanager cron job (in seconds)

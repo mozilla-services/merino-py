@@ -46,7 +46,12 @@ class _ESState:
 ES_PROP = _ESState()
 
 # Test modules that need the Elasticsearch container.
-ES_TESTS = ("test_sportsdata", "test_elastic_adapter", "test_indexer_ccr")
+ES_TESTS = (
+    "test_sportsdata",
+    "test_elastic_adapter",
+    "test_indexer_ccr",
+    "sports_v2/backends/test_store",
+)
 # Test modules that also need the CCR follower cluster.
 CCR_TESTS = ("test_indexer_ccr",)
 
