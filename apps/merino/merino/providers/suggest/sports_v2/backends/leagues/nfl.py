@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from merino.providers.suggest.sports_v2.backends.protocol import (
     FieldNames,
     League,
+    SeasonRule,
     SportCategory,
 )
 from merino.utils.logos import LogoCategory
@@ -16,6 +17,8 @@ NFL = League(
     teams_endpoint="Teams",
     schedules_endpoint="SchedulesBasic/{season}",
     scores_endpoint="ScoresByDate/{date}",
+    season_endpoint="CurrentSeason",
+    season_rule=SeasonRule.CurrentSeason,
     timezone=ZoneInfo("America/New_York"),
     window=timedelta(weeks=2),
     fields=FieldNames(home_score="HomeScore", away_score="AwayScore", updated="LastUpdated"),
