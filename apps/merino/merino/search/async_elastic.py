@@ -1,5 +1,6 @@
 """Async Elasticsearch service utilities."""
 
+from collections.abc import Mapping, Sequence
 from typing import Any, Optional, cast
 
 from elasticsearch import AsyncElasticsearch
@@ -93,6 +94,12 @@ class AsyncElasticSearchAdapter:
 
         return bool(res.get("acknowledged", False))
 
+    async def index_exists(self, *, index: str) -> bool:
+        """Return whether the index exists."""
+        client = self.get_client()
+
+        return bool(await client.indices.exists(index=index))
+
     async def refresh_index(self, *, index: str) -> None:
         """Refresh an index to make recent operations visible to search."""
         client = self.get_client()
@@ -156,4 +163,21 @@ class AsyncElasticSearchAdapter:
             wait_for_completion=wait_for_completion,
             timeout=timeout,
         )
+        return cast(dict[str, Any], result)
+
+    async def bulk(
+        self, *, operations: Sequence[Mapping[str, Any]], refresh: bool | None = None
+    ) -> dict[str, Any]:
+        """Run a bulk request.
+
+        Args:
+            operations: Action and document pairs.
+            refresh: If True, refresh affected shards to make the changes visible to search.
+
+        Returns:
+            The raw bulk response from Elasticsearch.
+        """
+        client = self.get_client()
+
+        result = await client.bulk(operations=operations, refresh=refresh)
         return cast(dict[str, Any], result)
