@@ -136,3 +136,17 @@ follower-shards:
     scope: |
       `follow_stats.indices[].shards[].follower_global_checkpoint`.
     alert_policy: []
+
+app:
+  hook_eye.build_info:
+    description: |
+      An OpenTelemetry observable gauge (meter "merino-hook-eye") that always reports 1.
+      Its "commit" attribute identifies the build the pod runs, read from version.json at
+      startup.
+    type: gauge
+    labels:
+      - commit: |
+          The git commit SHA the image was built from.
+    scope: |
+      The "merino-hook-eye" pod. Reported at every metric export.
+    alert_policy: []

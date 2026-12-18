@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from merino_common.app_configs.config_logging import configure_logging
 from merino_common.app_configs.config_sentry import configure_sentry
 from merino_common.routers import dockerflow
+from merino_common.utils.build_info import register_build_info_gauge
 
 from merino_fleece.api.v1 import router as v1_router
 from merino_fleece.configs import settings
@@ -43,6 +44,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         env=settings.sentry.env,
         traces_sample_rate=settings.sentry.traces_sample_rate,
     )
+    register_build_info_gauge("fleece", "fleece.build_info")
     init_detector()
     init_executor()
     await exempts.initialize()

@@ -23,6 +23,7 @@ from merino.runtime import (
 from merino.configs import settings
 from merino_common.app_configs.config_logging import configure_logging
 from merino_common.app_configs.config_sentry import configure_sentry
+from merino_common.utils.build_info import register_build_info_gauge
 from merino.utils.metrics import configure_metrics, get_metrics_client
 from merino.middleware import (
     featureflags,
@@ -113,6 +114,7 @@ def create_lifespan(mode: RuntimeMode | str):
             )
             await configure_metrics()
             cleanup_callbacks.append(_close_metrics_client)
+            register_build_info_gauge("merino", "merino.build_info")
 
             suggest_enabled = mode_enables(runtime_mode, RuntimeFeature.SUGGEST)
             curated_enabled = mode_enables(runtime_mode, RuntimeFeature.CURATED_RECOMMENDATIONS)

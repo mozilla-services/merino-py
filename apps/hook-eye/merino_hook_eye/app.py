@@ -14,6 +14,7 @@ from fastapi.routing import APIRoute
 from merino_common.app_configs.config_logging import configure_logging
 from merino_common.app_configs.config_sentry import configure_sentry
 from merino_common.routers import dockerflow
+from merino_common.utils.build_info import register_build_info_gauge
 
 from merino_hook_eye.ccr import follower as ccr_follower
 from merino_hook_eye.checks import RunningCheck
@@ -44,6 +45,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         env=settings.sentry.env,
         traces_sample_rate=settings.sentry.traces_sample_rate,
     )
+    register_build_info_gauge("merino-hook-eye", "hook_eye.build_info")
     enabled = [name for name in CHECKS if settings[name].enabled]
     if enabled:
         logger.info("Starting checks", extra={"checks": enabled})
