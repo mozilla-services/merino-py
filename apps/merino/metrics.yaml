@@ -1315,3 +1315,17 @@ message_handlers/search_terms:
     scope: |
       The Pub/Sub backup channel used by the search term submission message handler.
     alert_policy: []
+
+main:
+  merino.build_info:
+    description: |
+      An OpenTelemetry observable gauge that always reports 1. Its "commit"
+      attribute identifies the build each pod runs, read from version.json at startup.
+    type: gauge
+    labels:
+      - name: commit
+        description: |
+          The git commit SHA the image was built from.
+    scope: |
+      Every Merino pod, in every runtime mode. Reported at every metric export.
+    alert_policy: []

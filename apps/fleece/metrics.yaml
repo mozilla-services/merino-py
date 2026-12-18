@@ -100,3 +100,18 @@ sanitize-exempts:
     scope: |
       The AMP search term sanitization exempt of "merino-fleece".
     alert_policy: []
+
+app:
+  fleece.build_info:
+    description: |
+      An OpenTelemetry observable gauge (meter "fleece") that always reports 1.
+      Its "commit" attribute identifies the build each pod runs, read from version.json at
+      startup.
+    type: gauge
+    labels:
+      - commit: |
+          The git commit SHA the image was built from.
+    scope: |
+      Every "merino-fleece" API pod. Not reported by the sanitize worker, which
+      runs from the same image. Reported at every metric export.
+    alert_policy: []
