@@ -76,11 +76,12 @@ async def test_get_scores() -> None:
     [
         httpx.Response(500),
         httpx.Response(200, content=b"not json"),
+        httpx.Response(200, json={"Message": "Not found"}),
     ],
-    ids=["error_status", "invalid_json"],
+    ids=["error_status", "invalid_json", "object_instead_of_list"],
 )
 async def test_get_errors_raise_backend_error(response: httpx.Response) -> None:
-    """Test that a failed request or invalid JSON raises SportsBackendError."""
+    """Test that a failed request, invalid JSON or an unexpected shape raises SportsBackendError."""
     client = sports_client(response, [])
 
     with pytest.raises(SportsBackendError):

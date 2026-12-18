@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from merino.providers.suggest.sports_v2.backends.protocol import (
     FieldNames,
     League,
+    SeasonRule,
     SportCategory,
 )
 from merino.utils.logos import LogoCategory
@@ -16,6 +17,8 @@ MLB = League(
     teams_endpoint="teams",
     schedules_endpoint="SchedulesBasic/{season}",
     scores_endpoint="ScoresBasic/{date}",
+    season_endpoint="CurrentSeason",
+    season_rule=SeasonRule.CurrentSeason,
     timezone=ZoneInfo("America/New_York"),
     window=timedelta(hours=48),
     fields=FieldNames(

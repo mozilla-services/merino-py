@@ -95,12 +95,8 @@ class League(BaseModel, frozen=True):
     teams_endpoint: str = Field(description="Path to fetch the league's teams.")
     schedules_endpoint: str = Field(description="Path to fetch the season's schedule.")
     scores_endpoint: str = Field(description="Path to fetch scores.")
-    season_endpoint: str = Field(
-        default="CurrentSeason", description="Path to fetch the current season."
-    )
-    season_rule: SeasonRule = Field(
-        default=SeasonRule.CurrentSeason, description="How the current season is found."
-    )
+    season_endpoint: str = Field(description="Path to fetch the current season.")
+    season_rule: SeasonRule = Field(description="How the current season is found.")
     timezone: ZoneInfo = Field(description="Timezone SportsDataIO uses for the league's dates.")
     window: timedelta = Field(description="How far back and ahead of now to keep games.")
     fields: FieldNames = Field(default=FieldNames(), description="SportsDataIO field names.")

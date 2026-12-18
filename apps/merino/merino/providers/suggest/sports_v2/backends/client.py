@@ -30,7 +30,7 @@ class SportsDataClient:
 
     async def get_teams(self, league: League) -> list[Team]:
         """Return the league's teams."""
-        rows: list[dict[str, Any]] = await self._get(league, league.teams_endpoint)
+        rows = await self._get_rows(league, league.teams_endpoint)
         team_rows = parse_teams(rows, league)
         teams = [to_team(row) for row in team_rows]
         return teams
@@ -38,14 +38,14 @@ class SportsDataClient:
     async def get_schedule(self, league: League, season: str) -> list[GameRow]:
         """Return the season's games."""
         path = league.schedules_endpoint.format(season=season)
-        rows: list[dict[str, Any]] = await self._get(league, path)
+        rows = await self._get_rows(league, path)
         games = parse_games(rows, league)
         return games
 
     async def get_scores(self, league: League, day: date) -> list[GameRow]:
         """Return the games on the given day, in the league's timezone."""
         path = league.scores_endpoint.format(date=day.isoformat())
-        rows: list[dict[str, Any]] = await self._get(league, path)
+        rows = await self._get_rows(league, path)
         games = parse_games(rows, league)
         return games
 
@@ -98,3 +98,11 @@ class SportsDataClient:
         except (HTTPError, ValueError) as ex:
             raise SportsBackendError(f"SportsDataIO request failed: {ex}") from ex
         return data
+
+    async def _get_rows(self, league: League, path: str) -> list[dict[str, Any]]:
+        """Fetch a SportsDataIO response that should be a list of rows."""
+        data = await self._get(league, path)
+        if not isinstance(data, list):
+            raise SportsBackendError(f"Unexpected SportsDataIO response for {league.key}: {path}")
+        rows: list[dict[str, Any]] = data
+        return rows
