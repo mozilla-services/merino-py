@@ -26,6 +26,9 @@ pub struct OriginalAmp {
     pub header_text: Option<String>,
     pub suggestion_id: Option<String>,
     pub top_pick_prefix: Option<String>,
+    /// Absent when MARS predates the field or rolls back, which counts as not flagged.
+    #[serde(default)]
+    pub destination_url_has_blocked_redirects: bool,
 }
 
 /// Common result structure
@@ -45,6 +48,7 @@ pub struct AmpResult {
     pub header_text: Option<String>,
     pub suggestion_id: Option<String>,
     pub top_pick_prefix: Option<String>,
+    pub destination_url_has_blocked_redirects: bool,
 }
 
 /// Full keyword for each keyword.
@@ -200,9 +204,9 @@ mod test {
         FullKeyword, OriginalAmp, collapse_keywords, dictionary_encode, extract_template,
     };
 
-    /// Splice a `top_pick_prefix` JSON fragment (leading comma included) into a
-    /// test AMP record (pass an empty string to omit the field entirely)
-    fn build_top_pick_amp_json(top_pick_prefix_json: &str) -> String {
+    /// Splice a JSON fragment (leading comma included) into a test AMP record
+    /// (pass an empty string to omit the field entirely)
+    fn build_amp_json(field_json: &str) -> String {
         format!(
             r#"{{
                 "id": 100,
@@ -215,7 +219,7 @@ mod test {
                 "icon": "los-pollos-favicon",
                 "impression_url": "https://example.com/impression_url",
                 "click_url": "https://example.com/click_url"
-                {top_pick_prefix_json}
+                {field_json}
             }}"#
         )
     }
@@ -227,12 +231,39 @@ mod test {
             (r#", "top_pick_prefix": null"#, None),
             ("", None),
         ] {
-            let amp: OriginalAmp =
-                serde_json::from_str(&build_top_pick_amp_json(field_json)).unwrap();
+            let amp: OriginalAmp = serde_json::from_str(&build_amp_json(field_json)).unwrap();
             assert_eq!(
                 amp.top_pick_prefix.as_deref(),
                 expected,
                 "unexpected `top_pick_prefix` for `{field_json}`"
+            );
+        }
+    }
+
+    #[test]
+    fn test_deserialize_destination_url_has_blocked_redirects() {
+        for (field_json, expected) in [
+            (
+                r#", "destination_url_has_blocked_redirects": true"#,
+                Ok(true),
+            ),
+            (
+                r#", "destination_url_has_blocked_redirects": false"#,
+                Ok(false),
+            ),
+            ("", Ok(false)),
+            // MARS sends a Go bool, so a null is malformed input, not an unknown flag
+            (
+                r#", "destination_url_has_blocked_redirects": null"#,
+                Err(()),
+            ),
+        ] {
+            let flag = serde_json::from_str::<OriginalAmp>(&build_amp_json(field_json))
+                .map(|amp| amp.destination_url_has_blocked_redirects)
+                .map_err(|_| ());
+            assert_eq!(
+                flag, expected,
+                "unexpected `destination_url_has_blocked_redirects` for `{field_json}`"
             );
         }
     }

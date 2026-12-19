@@ -29,6 +29,7 @@ def assert_suggestion(expect: dict[str, Any], actual: PyAmpResult) -> bool:
         ("top_pick_prefix", None),
         ("header_text", None),
         ("suggestion_id", None),
+        ("destination_url_has_blocked_redirects", None),
     ]:
         key = key or attr
         assert expect[key] == getattr(actual, attr), (
@@ -69,6 +70,7 @@ def amp_data() -> AMP_DATA_TYPE:
             "top_pick_prefix": "los",
             "header_text": "Los pollos hermanos header text",
             "suggestion_id": "d290f1ee-6c54-4b01-90e6-d701748f0851",
+            "destination_url_has_blocked_redirects": True,
         },
         {
             "id": 101,
@@ -86,6 +88,7 @@ def amp_data() -> AMP_DATA_TYPE:
             "top_pick_prefix": "good",
             "header_text": None,
             "suggestion_id": None,
+            "destination_url_has_blocked_redirects": False,
         },
     ]
 
@@ -167,6 +170,18 @@ def test_query_optional_fields_omitted(idxmgr: AmpIndexManager, amp_data: AMP_DA
     assert results[0].top_pick_prefix is None
     assert results[0].header_text is None
     assert results[0].suggestion_id is None
+
+
+def test_query_blocked_redirects_omitted_is_false(
+    idxmgr: AmpIndexManager, amp_data: AMP_DATA_TYPE
+) -> None:
+    """A payload without `destination_url_has_blocked_redirects` reads as not flagged."""
+    del amp_data[0]["destination_url_has_blocked_redirects"]
+    idxmgr.build(IDX_NAME, json.dumps(amp_data))
+
+    results: list[PyAmpResult] = idxmgr.query(IDX_NAME, "los pollos hermanos")
+    assert len(results) == 1
+    assert results[0].destination_url_has_blocked_redirects is False
 
 
 def test_query_null_top_pick_prefix_propagated(
