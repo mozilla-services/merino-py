@@ -2237,9 +2237,15 @@ class TestUploadReleaseFile:
         gcs_client = MagicMock()
         gcs_client.upload_from_filename = AsyncMock()
 
+        mocked_cache_control = "public,max-age=3000,immutable"
+
         with (
             patch.object(backend, "gcs_client", gcs_client),
             patch("merino.providers.widgets.iframed.backends.framed._upload_file_timeout", 42),
+            patch(
+                "merino.providers.widgets.iframed.backends.framed._gcs_file_cache_control",
+                mocked_cache_control,
+            ),
         ):
             result = await backend._upload_release_file(
                 local_file_path="/local/abc/1.2.0/index.html",
@@ -2253,6 +2259,7 @@ class TestUploadReleaseFile:
             object_name="_pre_release_20261208143005/index.html",
             filename="/local/abc/1.2.0/index.html",
             timeout=42,
+            metadata={"Cache-Control": mocked_cache_control},
         )
 
     @pytest.mark.asyncio
