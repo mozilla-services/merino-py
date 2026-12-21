@@ -53,6 +53,16 @@ async def test_create_index_skips_an_existing_index(es: Any) -> None:
 
 
 @pytest.mark.asyncio
+async def test_create_index_raises_when_not_acknowledged(es: Any) -> None:
+    """Test that index creation Elasticsearch doesn't acknowledge raises SportsBackendError."""
+    es.index_exists.return_value = False
+    es.create_index.return_value = False
+
+    with pytest.raises(SportsBackendError, match="didn't acknowledge"):
+        await SportsStore(es, "sports").create_index()
+
+
+@pytest.mark.asyncio
 async def test_write_games_without_games_makes_no_request(es: Any) -> None:
     """Test that writing no games doesn't send an empty bulk request."""
     await SportsStore(es, "sports").write_games([])

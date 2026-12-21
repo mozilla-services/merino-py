@@ -8,19 +8,16 @@ from elasticsearch import ApiError, TransportError
 from merino.providers.suggest.sports_v2.backends.protocol import Game, SportsBackendError
 from merino.search.async_elastic import AsyncElasticSearchAdapter
 
-# words too common in team names to be worth matching on, e.g. "arsenal fc", "the gunners".
-FILLER_WORDS = ["the", "fc", "club", "football"]
 SETTINGS: dict[str, Any] = {
     "analysis": {
         "filter": {
-            "filler_words": {"type": "stop", "stopwords": FILLER_WORDS},
             "word_limit": {"type": "limit", "max_token_count": 20},
         },
         "analyzer": {
             "search_terms": {
                 "type": "custom",
                 "tokenizer": "standard",
-                "filter": ["lowercase", "filler_words", "word_limit"],
+                "filter": ["lowercase", "word_limit"],
             }
         },
     }
@@ -65,9 +62,13 @@ class SportsStore:
         try:
             if await self.es.index_exists(index=self.index):
                 return
-            await self.es.create_index(index=self.index, mappings=MAPPINGS, settings=SETTINGS)
+            created = await self.es.create_index(
+                index=self.index, mappings=MAPPINGS, settings=SETTINGS
+            )
         except (ApiError, TransportError) as ex:
             raise SportsBackendError(f"Failed to create sports index: {ex}") from ex
+        if not created:
+            raise SportsBackendError("Elasticsearch didn't acknowledge creating the sports index")
 
     async def write_games(self, games: list[Game], refresh: bool = False) -> None:
         """Save the games to the index or update if game alraedy exists."""
@@ -106,7 +107,7 @@ class SportsStore:
         }
         try:
             response = await self.es.delete_by_query(
-                index=self.index, query=query, refresh=refresh
+                index=self.index, query=query, refresh=refresh, conflicts="proceed"
             )
         except (ApiError, TransportError) as ex:
             raise SportsBackendError(f"Failed to remove expired sports games: {ex}") from ex

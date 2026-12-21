@@ -14,7 +14,7 @@ from merino.providers.suggest.sports_v2.backends.protocol import Game, GameStatu
 from merino.providers.suggest.sports_v2.backends.store import SportsStore
 from merino.search.async_elastic import AsyncElasticSearchAdapter
 
-INDEX = "sports-games-test"
+INDEX = "sports-games-v1-test"
 NOW = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
 ARSENAL = Team(
     id=90000509,
@@ -96,24 +96,19 @@ async def test_write_games_replaces_a_stored_game(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ["query", "matches"],
-    [
-        ("Arsenal FC game", True),
-        ("gunners", True),
-        ("arsenal-gunners!", True),
-        ("the fc club", False),
-    ],
-    ids=["team_name", "nickname", "punctuation", "filler_words_only"],
+    "query",
+    ["Arsenal FC game", "gunners", "arsenal-gunners!"],
+    ids=["team_name", "nickname", "punctuation"],
 )
 async def test_search_terms_analyzer(
-    store: SportsStore, es: AsyncElasticSearchAdapter, query: str, matches: bool
+    store: SportsStore, es: AsyncElasticSearchAdapter, query: str
 ) -> None:
-    """Test that team names match, and that filler words alone don't."""
+    """Test that team names match by word, ignoring case and punctuation."""
     await store.write_games([game(1)], refresh=True)
 
     response = await es.search(index=INDEX, query={"match": {"home_team.search_terms": query}})
 
-    assert (response["hits"]["total"]["value"] == 1) is matches
+    assert response["hits"]["total"]["value"] == 1
 
 
 @pytest.mark.asyncio
