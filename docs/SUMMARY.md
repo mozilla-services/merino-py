@@ -55,3 +55,4 @@
   - [Extend Merino via Rust Extensions](./adr/0008-merino-extensions.md)
   - [New Endpoints for Weather](./adr/0009-weather-endpoint.md)
   - [Monorepo](./adr/0010-monorepo.md)
+  - [CI Test Metrics Pipeline](./adr/0011-ci-test-metrics-pipeline.md)
