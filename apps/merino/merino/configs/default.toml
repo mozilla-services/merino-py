@@ -1646,6 +1646,11 @@ resync_interval_sec = 600 # 10 minutes
 # How long Fastly and browsers can cache responses widgets/framed endpoint.
 cache_control_ttl_sec = 600 # 10 minutes
 
+# MERINO_WIDGETS__PROVIDERS__FRAMED__GCS_FILE_CACHE_CONTROL
+# Cache-Control header for framed widget files uploaded to GCS. As each
+# release is immutable, we can cache each file "forever".
+gcs_file_cache_control = "public,max-age=31536000,immutable"
+
 # MERINO_WIDGETS__PROVIDERS__FRAMED__BUCKET_NAME_KAYAK_TRAVEL
 bucket_name_kayak_travel = ""
 # MERINO_WIDGETS__PROVIDERS__FRAMED__BUCKET_NAME_QUARANTINE_KAYAK_TRAVEL

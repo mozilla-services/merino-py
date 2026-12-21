@@ -29,6 +29,7 @@ from merino.utils import task_runner
 
 logger = logging.getLogger(__name__)
 
+_gcs_file_cache_control = settings.widgets.providers.framed.gcs_file_cache_control
 _delete_file_timeout = settings.widgets.providers.framed.delete_file_timeout
 _delete_folder_timeout = settings.widgets.providers.framed.delete_folder_timeout
 _download_file_timeout = settings.widgets.providers.framed.download_file_timeout
@@ -698,6 +699,10 @@ class FramedWidgetsBackend:
                 object_name=upload_file_name,
                 filename=local_file_path,
                 timeout=_upload_file_timeout,
+                # note - metadata is persisted on copy (which is performed for
+                # final "promotion"), so we only need to set this during the
+                # initial upload.
+                metadata={"Cache-Control": _gcs_file_cache_control},
             )
         except Exception as e:
             logger.warning(
@@ -840,7 +845,9 @@ class FramedWidgetsBackend:
         """Rename a file in GCS."""
         try:
             # unfortunately, the gcs_client library doesn't support GCS' native `move` function,
-            # so we need to copy - not the worst (but requires a later 'delete' process)
+            # so we need to copy - not the worst (but requires a later 'delete' process).
+            # note - we do not need to re-state cache-control here. the value set during initial
+            # upload will persist.
             await self.gcs_client.copy(
                 bucket=bucket_name,
                 object_name=original_file_name,
