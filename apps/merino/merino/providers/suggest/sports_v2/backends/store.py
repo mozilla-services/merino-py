@@ -10,12 +10,24 @@ from merino.search.async_elastic import AsyncElasticSearchAdapter
 
 SETTINGS: dict[str, Any] = {
     "analysis": {
+        "char_filter": {
+            "word_break_helper": {
+                "type": "mapping",
+                "mappings": [
+                    "_=>\\u0020",
+                    "'=>\\u0020",
+                    "\\u2019=>\\u0020",
+                    "\\u02BC=>\\u0020",
+                ],
+            }
+        },
         "filter": {
             "word_limit": {"type": "limit", "max_token_count": 20},
         },
         "analyzer": {
             "search_terms": {
                 "type": "custom",
+                "char_filter": ["word_break_helper"],
                 "tokenizer": "standard",
                 "filter": ["lowercase", "word_limit"],
             }

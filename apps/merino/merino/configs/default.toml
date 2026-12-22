@@ -691,7 +691,7 @@ write_api_key = ""
 
 # MERINO_PROVIDERS__SPORTS_V2__ES__INDEX
 # The index the ingester writes games to and the provider searches.
-index = "sports-games-v1"
+index = "sports-games-{lang}-v1"
 
 [default.manifest]
 # MERINO_PROVIDERS__MANIFEST__CRON_INTERVAL_SEC

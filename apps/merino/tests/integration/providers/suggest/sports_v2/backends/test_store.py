@@ -97,13 +97,20 @@ async def test_write_games_replaces_a_stored_game(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "query",
-    ["Arsenal FC game", "gunners", "arsenal-gunners!"],
-    ids=["team_name", "nickname", "punctuation"],
+    [
+        "Arsenal FC game",
+        "gunners",
+        "arsenal-gunners!",
+        "arsenal's",
+        "arsenal\u2019s",
+        "the_gunners",
+    ],
+    ids=["team_name", "nickname", "punctuation", "apostrophe", "curly_apostrophe", "underscore"],
 )
 async def test_search_terms_analyzer(
     store: SportsStore, es: AsyncElasticSearchAdapter, query: str
 ) -> None:
-    """Test that team names match by word, ignoring case and punctuation."""
+    """Test that team names match by word, ignoring case, punctuation and underscores."""
     await store.write_games([game(1)], refresh=True)
 
     response = await es.search(index=INDEX, query={"match": {"home_team.search_terms": query}})

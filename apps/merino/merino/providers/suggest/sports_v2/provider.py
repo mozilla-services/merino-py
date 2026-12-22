@@ -6,9 +6,6 @@ This is a placeholder that returns no suggestions until the search and response 
 from merino.providers.suggest.base import BaseProvider, BaseSuggestion, SuggestionRequest
 from merino.providers.suggest.sports_v2.backends.protocol import League
 
-# words too common in team names to be worth matching on, e.g. "arsenal fc", "the gunners".
-FILLER_WORDS = ["the", "fc", "club", "football"]
-
 
 class Provider(BaseProvider):
     """Suggestion provider for sports.
