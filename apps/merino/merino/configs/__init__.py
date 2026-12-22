@@ -210,6 +210,7 @@ _validators = [
     Validator("providers.sports_v2.ingester.live_scores_interval_sec", is_type_of=int, gte=1),
     Validator("providers.sports_v2.es.url", is_type_of=str),
     Validator("providers.sports_v2.es.write_api_key", is_type_of=str),
+    Validator("providers.sports_v2.es.index", is_type_of=str),
     # TODO: Break these out into a generic "elastic search" set?
     Validator("providers.sports.es.dsn", is_type_of=str, required=True),
     Validator("providers.sports.es.api_key", is_type_of=str, required=True),
