@@ -214,12 +214,15 @@ class TestDownloadAndUploadPotdImagesMethod:
                 request=Request(method="GET", url=str(potd.thumbnail_image_url)),
                 headers={"content-type": test_image.content_type},
             ),
-            # mock the second download request to return a 500 error
-            Response(
-                status_code=500,
-                content=None,
-                request=Request(method="GET", url=str(potd.high_res_image_url)),
-            ),
+            # mock the second download request to return a 500 error on every attempt
+            *[
+                Response(
+                    status_code=500,
+                    content=None,
+                    request=Request(method="GET", url=str(potd.high_res_image_url)),
+                )
+            ]
+            * settings.rss_providers.wikimedia_potd.retry_count,
         ]
 
         with pytest.raises(HTTPError):

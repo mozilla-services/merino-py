@@ -14,6 +14,9 @@ from tenacity import (
 )
 
 from merino.configs import settings
+from merino.providers.rss.wikimedia_potd.backends.curated_potd_dates import (
+    CURATED_POTD_DATE_MAPPING,
+)
 from merino.providers.rss.wikimedia_potd.backends.protocol import (
     PictureOfTheDay,
     WikimediaPotdError,
@@ -83,44 +86,93 @@ class WikimediaPictureOfTheDayBackend:
                 )
                 return True
 
-            # discover which languages have an authored description for the picture served,
-            # which is the curated picture for today when there is one
-            languages = await self.discover_languages(resolve_potd_content_date(today.isoformat()))
-
-            # fetch the default (en) response for the image urls and base metadata
-            potd_en = await self.fetch_picture_of_the_day("en")
-
-            # parse the response to extract a PictureOfTheDay instance
-            potd = parse_potd(potd_en)
-
-            # collect localized image descriptions keyed by language, "en" is already excluded
-            # during discovery (it is the default description). This maps only non-English
-            # languages and is empty when no localized descriptions exist.
-            localized_descriptions = await self.fetch_localized_descriptions(languages)
-
-            # download thumbnail and high resolution images and get the respective cdn urls
-            thumbnail_url, hi_res_url = await self.download_and_upload_potd_images(potd)
-
             # attach yesterday's manifest so clients get the previous picture in the same
             # response. A day whose job never published has no manifest, which the fetch
             # reports as None, leaving `previous` null rather than failing today's upload.
             previous_potd = self.fetch_potd_from_gcs_bucket(today - timedelta(days=1))
 
-            potd_to_upload = potd.model_copy(
-                update={
-                    "thumbnail_image_url": thumbnail_url,
-                    "high_res_image_url": hi_res_url,
-                    "localized_descriptions": localized_descriptions,
-                    "previous": as_previous_entry(previous_potd),
-                }
-            )
-
-            self.upload_potd_manifest(potd_to_upload)
+            await self._upload_potd_for_day(today, previous_potd)
 
             return True
         except Exception as ex:
             sentry_sdk.capture_exception(ex)
             return False
+
+    async def bulk_upload_curated_pictures(self) -> list[str]:
+        """Upload the picture for every curated date from today (UTC) onwards.
+
+        Days are processed one at a time in chronological order, which keeps the request rate
+        on Wikimedia low and lets each manifest embed the one before it. Days that are already
+        in the bucket are skipped, so an interrupted or partially failed run can be repeated.
+        A failing day is reported to Sentry and does not stop the days after it.
+
+        Returns:
+            The dates (YYYY-MM-DD) that failed to upload. Empty when every day succeeded.
+        """
+        today = datetime.now(timezone.utc).date()
+        days = [day for day in map(date.fromisoformat, CURATED_POTD_DATE_MAPPING) if day >= today]
+        failed_dates: list[str] = []
+
+        for day in days:
+            try:
+                previous_potd = self.fetch_potd_from_gcs_bucket(day - timedelta(days=1))
+                existing_potd = self.fetch_potd_from_gcs_bucket(day)
+
+                if existing_potd is None:
+                    await self._upload_potd_for_day(day, previous_potd)
+                    logger.info("Uploaded curated potd", extra={"date": day.isoformat()})
+                elif existing_potd.previous is None and previous_potd is not None:
+                    # the day before failed on an earlier run and has been uploaded since
+                    self.upload_potd_manifest(
+                        existing_potd.model_copy(
+                            update={"previous": as_previous_entry(previous_potd)}
+                        ),
+                        day,
+                    )
+            except Exception as ex:
+                logger.warning(
+                    "Failed to upload curated potd",
+                    extra={"error": str(ex), "date": day.isoformat()},
+                )
+                sentry_sdk.capture_exception(ex)
+                failed_dates.append(day.isoformat())
+
+        return failed_dates
+
+    async def _upload_potd_for_day(self, day: date, previous_potd: PictureOfTheDay | None) -> None:
+        """Fetch the picture served on `day` and upload its images and manifest.
+
+        Raises on any failure. The manifest is uploaded last, so its presence in the bucket
+        means the day is complete.
+        """
+        # discover which languages have an authored description for the picture served,
+        # which is the curated picture for the day when there is one
+        languages = await self.discover_languages(resolve_potd_content_date(day.isoformat()))
+
+        # fetch the default (en) response for the image urls and base metadata
+        potd_en = await self.fetch_picture_of_the_day("en", day)
+
+        # parse the response to extract a PictureOfTheDay instance
+        potd = parse_potd(potd_en, day)
+
+        # collect localized image descriptions keyed by language, "en" is already excluded
+        # during discovery (it is the default description). This maps only non-English
+        # languages and is empty when no localized descriptions exist.
+        localized_descriptions = await self.fetch_localized_descriptions(languages, day)
+
+        # download thumbnail and high resolution images and get the respective cdn urls
+        thumbnail_url, hi_res_url = await self.download_and_upload_potd_images(potd, day)
+
+        potd_to_upload = potd.model_copy(
+            update={
+                "thumbnail_image_url": thumbnail_url,
+                "high_res_image_url": hi_res_url,
+                "localized_descriptions": localized_descriptions,
+                "previous": as_previous_entry(previous_potd),
+            }
+        )
+
+        self.upload_potd_manifest(potd_to_upload, day)
 
     async def discover_languages(self, date_str: str) -> set[str]:
         """Discover the languages with an authored POTD description for `date_str`.
@@ -162,7 +214,9 @@ class WikimediaPictureOfTheDayBackend:
 
         return discovered_languages
 
-    async def fetch_localized_descriptions(self, languages: set[str]) -> dict[str, str]:
+    async def fetch_localized_descriptions(
+        self, languages: set[str], day: date | None = None
+    ) -> dict[str, str]:
         """Fetch a description for each language, keeping only genuinely localized text.
 
         "en" is excluded upstream by `discover_languages` because its description is already
@@ -177,7 +231,7 @@ class WikimediaPictureOfTheDayBackend:
 
         for lang in languages:
             try:
-                potd_in_lang = await self.fetch_picture_of_the_day(lang)
+                potd_in_lang = await self.fetch_picture_of_the_day(lang, day)
                 lang_code, description = extract_image_description_with_lang_code(potd_in_lang)
             except Exception as ex:
                 logger.warning(
@@ -197,7 +251,7 @@ class WikimediaPictureOfTheDayBackend:
         return localized_descriptions
 
     async def download_and_upload_potd_images(
-        self, potd: PictureOfTheDay
+        self, potd: PictureOfTheDay, day: date | None = None
     ) -> tuple[HttpUrl, HttpUrl]:
         """Download and upload potd thumbnail and high resolution images.
 
@@ -218,8 +272,10 @@ class WikimediaPictureOfTheDayBackend:
         )
 
         # upload thumbnail and high resolution images to the gcs bucket / cdn
-        thumbnail_cdn_url = self.upload_potd_image(image=thumbnail_image, is_thumbnail=True)
-        hires_cdn_url = self.upload_potd_image(image=hi_res_image, is_thumbnail=False)
+        thumbnail_cdn_url = self.upload_potd_image(
+            image=thumbnail_image, is_thumbnail=True, day=day
+        )
+        hires_cdn_url = self.upload_potd_image(image=hi_res_image, is_thumbnail=False, day=day)
 
         return (HttpUrl(thumbnail_cdn_url), HttpUrl(hires_cdn_url))
 
@@ -235,10 +291,10 @@ class WikimediaPictureOfTheDayBackend:
         reraise=True,
         before_sleep=before_sleep_log(logger, logging.INFO),
     )
-    async def fetch_picture_of_the_day(self, lang: str) -> dict:
-        """Fetch the Wikimedia Featured API picture of the day for today in `lang`.
+    async def fetch_picture_of_the_day(self, lang: str, day: date | None = None) -> dict:
+        """Fetch the Wikimedia Featured API picture for `day` (defaults to today) in `lang`.
 
-        When a curated picture is scheduled for today the Featured API is queried for that
+        When a curated picture is scheduled for that day the Featured API is queried for that
         picture's own Wikimedia date instead (see `resolve_potd_content_date`).
 
         Retries transient failures with exponential backoff before giving up; the final
@@ -247,10 +303,10 @@ class WikimediaPictureOfTheDayBackend:
         Returns:
             The parsed JSON response as a dict. Raises WikimediaPotdError on failure.
         """
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        day = day or datetime.now(timezone.utc).date()
 
         # setting the format to YYYY/MM/DD which is accepted as the url param
-        content_date = resolve_potd_content_date(today).replace("-", "/")
+        content_date = resolve_potd_content_date(day.isoformat()).replace("-", "/")
 
         # the Featured API expects lang and date in the url path: .../{lang}/featured/{yyyy}/{mm}/{dd}
         url = f"{self.featured_api_base}/{lang}/featured/{content_date}"
@@ -269,8 +325,18 @@ class WikimediaPictureOfTheDayBackend:
 
         return data
 
+    @retry(
+        wait=wait_exponential_jitter(
+            multiplier=settings.rss_providers.wikimedia_potd.retry_wait_initial_seconds,
+            jitter=settings.rss_providers.wikimedia_potd.retry_wait_jitter_seconds,
+        ),
+        stop=stop_after_attempt(settings.rss_providers.wikimedia_potd.retry_count),
+        retry=retry_if_exception_type(HTTPError),
+        reraise=True,
+        before_sleep=before_sleep_log(logger, logging.INFO),
+    )
     async def download_potd_image(self, url: HttpUrl) -> Image:
-        """Download the image using the image URL.
+        """Download the image using the image URL, retrying transient HTTP failures.
 
         Returns:
             An Image object containing the binary content and content type.
@@ -295,8 +361,8 @@ class WikimediaPictureOfTheDayBackend:
             content_type=str(content_type),
         )
 
-    def upload_potd_image(self, image: Image, is_thumbnail: bool) -> str:
-        """Upload an image to the bucket.
+    def upload_potd_image(self, image: Image, is_thumbnail: bool, day: date | None = None) -> str:
+        """Upload an image to the bucket under `day` (defaults to today).
 
         Returns:
             Public gcs bucket cdn url (str) of the uploaded image.
@@ -309,7 +375,7 @@ class WikimediaPictureOfTheDayBackend:
         extension = image.content_type.split("/")[-1]
 
         # path for a thumbnail image will look like: "wikimedia_potd/2026-06-07/thumbnail.jpeg
-        potd_image_path = f"{build_potd_bucket_directory_path()}{suffix}.{extension}"
+        potd_image_path = f"{build_potd_bucket_directory_path(day)}{suffix}.{extension}"
 
         # return a public cdn url for the image after a successful upload
         public_url = self.gcs_uploader.upload_image(
@@ -323,15 +389,15 @@ class WikimediaPictureOfTheDayBackend:
 
         return public_url
 
-    def upload_potd_manifest(self, potd: PictureOfTheDay) -> None:
-        """Build and upload a PictureOfTheDay object to the gcs bucket.
+    def upload_potd_manifest(self, potd: PictureOfTheDay, day: date | None = None) -> None:
+        """Build and upload the manifest for `day` (defaults to today) to the gcs bucket.
 
         Raises WikimediaPotdError if the manifest fails to upload.
         """
         # manifest json is just the PictureOfTheDay model in json format
         manifest_json = potd.model_dump_json()
         # path for the potd will look like: "wikimedia_potd/2026-06-07/potd.json
-        destination_name = f"{build_potd_bucket_directory_path()}potd.json"
+        destination_name = f"{build_potd_bucket_directory_path(day)}potd.json"
 
         self.gcs_uploader.upload_content(
             content=manifest_json,

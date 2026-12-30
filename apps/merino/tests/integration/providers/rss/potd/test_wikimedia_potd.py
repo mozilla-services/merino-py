@@ -438,6 +438,129 @@ class TestPreviousDayManifest:
         assert third_day.previous is None
 
 
+class TestBulkUploadCuratedPicturesMethod:
+    """Tests for bulk_upload_curated_pictures method."""
+
+    CURATED = {
+        "2027-01-12": "2023-08-18",
+        "2027-01-13": "2020-08-17",
+        "2027-01-14": "2022-12-05",
+        "2027-01-15": "2020-03-05",
+    }
+
+    @pytest.fixture(autouse=True)
+    def fixture_curated_mapping(self, mocker: MockerFixture) -> None:
+        """Shrink the curated schedule to a few days."""
+        mocker.patch.dict(
+            "merino.providers.rss.wikimedia_potd.backends.wikimedia_potd"
+            ".CURATED_POTD_DATE_MAPPING",
+            self.CURATED,
+            clear=True,
+        )
+
+    @staticmethod
+    def _mock_wikimedia(
+        backend: WikimediaPictureOfTheDayBackend,
+        mocker: MockerFixture,
+        failing_path: str | None = None,
+    ) -> AsyncMock:
+        """Serve the sample response for every request except those for `failing_path`."""
+
+        async def get(url: str, **_kwargs) -> Response:
+            failing = failing_path is not None and url.endswith(failing_path)
+            return Response(
+                status_code=500 if failing else 200,
+                content=TEST_FEATURED_JSON,
+                request=Request(method="GET", url=url),
+            )
+
+        client_mock: AsyncMock = cast(AsyncMock, backend.http_client)
+        client_mock.get.reset_mock()
+        client_mock.get.side_effect = get
+        mocker.patch.object(backend, "download_potd_image").return_value = make_png_image()
+        return cast(AsyncMock, client_mock.get)
+
+    @freezegun.freeze_time("2027-01-13")
+    @pytest.mark.asyncio
+    async def test_uploads_every_curated_day_from_today(
+        self,
+        backend: WikimediaPictureOfTheDayBackend,
+        gcs_storage_client,
+        gcs_storage_bucket,
+        mocker: MockerFixture,
+    ) -> None:
+        """Publishes today and later days under their own dates, leaving past days alone."""
+        get_mock = self._mock_wikimedia(backend, mocker)
+
+        assert await backend.bulk_upload_curated_pictures() == []
+
+        blobs = gcs_storage_client.get_bucket(gcs_storage_bucket.name).list_blobs()
+        assert {blob.name for blob in blobs} == {
+            f"wikimedia_potd/{day}/{name}"
+            for day in ("2027-01-13", "2027-01-14", "2027-01-15")
+            for name in ("hi_res.webp", "potd.json", "thumbnail.png")
+        }
+
+        # each day requests its own curated picture
+        urls = [call.args[0] for call in get_mock.await_args_list]
+        for path in ("2020/08/17", "2022/12/05", "2020/03/05"):
+            assert f"https://example.com/feed/en/featured/{path}" in urls
+
+        potd = backend.fetch_potd_from_gcs_bucket(date(2027, 1, 14))
+        assert potd is not None
+        assert potd.published_date == "2027-01-14"
+        assert potd.title == "Wikimedia Commons Picture of the Day for January 14"
+        assert "/2027-01-14/" in str(potd.high_res_image_url)
+        assert potd.previous is not None
+        assert potd.previous.published_date == "2027-01-13"
+
+    @freezegun.freeze_time("2027-01-13")
+    @pytest.mark.asyncio
+    async def test_rerun_skips_uploaded_days(
+        self, backend: WikimediaPictureOfTheDayBackend, mocker: MockerFixture
+    ) -> None:
+        """A second run makes no requests to Wikimedia and rewrites no manifests."""
+        self._mock_wikimedia(backend, mocker)
+        await backend.bulk_upload_curated_pictures()
+
+        get_mock = self._mock_wikimedia(backend, mocker)
+        manifest_spy = mocker.spy(backend, "upload_potd_manifest")
+
+        assert await backend.bulk_upload_curated_pictures() == []
+        get_mock.assert_not_awaited()
+        manifest_spy.assert_not_called()
+
+    @freezegun.freeze_time("2027-01-13")
+    @pytest.mark.asyncio
+    async def test_failed_day_is_reported_and_recovered_on_rerun(
+        self, backend: WikimediaPictureOfTheDayBackend, mocker: MockerFixture
+    ) -> None:
+        """A failed day does not stop later ones, and a re-run fills it and relinks the next."""
+        capture_mock = mocker.patch(
+            "merino.providers.rss.wikimedia_potd.backends.wikimedia_potd"
+            ".sentry_sdk.capture_exception"
+        )
+        # fail 2027-01-14
+        self._mock_wikimedia(backend, mocker, failing_path="2022/12/05")
+
+        assert await backend.bulk_upload_curated_pictures() == ["2027-01-14"]
+        capture_mock.assert_called_once()
+        assert backend.fetch_potd_from_gcs_bucket(date(2027, 1, 14)) is None
+        next_day = backend.fetch_potd_from_gcs_bucket(date(2027, 1, 15))
+        assert next_day is not None
+        assert next_day.previous is None
+
+        get_mock = self._mock_wikimedia(backend, mocker)
+
+        assert await backend.bulk_upload_curated_pictures() == []
+        # only the failed day is fetched again
+        assert not any("2020/03/05" in call.args[0] for call in get_mock.await_args_list)
+        next_day = backend.fetch_potd_from_gcs_bucket(date(2027, 1, 15))
+        assert next_day is not None
+        assert next_day.previous is not None
+        assert next_day.previous.published_date == "2027-01-14"
+
+
 class TestFetchPictureOfTheDayMethod:
     """Tests for the fetch_picture_of_the_day method."""
 
