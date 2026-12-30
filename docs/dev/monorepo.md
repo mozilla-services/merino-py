@@ -58,6 +58,11 @@ moon --version
 changing the version used by other repositories. A developer who does not run Moon commands does
 not need the CLI, but commands such as `moon run merino:test` and the pre-commit mypy hook require it.
 
+If `proto install` fails with `Failed to load plugin from ghcr.io/moonrepo`, your proto is older than
+0.65.3. Upgrade it with `PROTO_PLUGINS_USE_URL_DIST=true proto upgrade`, then try again. The
+`moonrepo` organization is now `titon`, and GitHub does not redirect the old container images. For the
+same reason, `.moon/toolchains.yml` sets the URL of the Rust plugin.
+
 Python quality and test tasks depend on one repository-level install task. That task runs `uv sync --frozen`
 once before Moon starts parallel work. The project tasks then invoke `uv run --frozen --no-sync`,
 so they never compete to update the shared virtual environment.

@@ -2,6 +2,8 @@
 # No `version`: the root rust-toolchain.toml pins the toolchain. CI installs it once in
 # .github/actions/setup-rust, before tasks run in parallel; parallel rustup auto-installs collide.
 rust:
+  # Moon 2.6.0 looks in ghcr.io/moonrepo, which is gone. Remove this when Moon defaults to titon.
+  plugin: https://github.com/titon/plugins/releases/download/rust_toolchain-v1.0.11/rust_toolchain.wasm
   # Installed with cargo-binstall before the first Rust task runs, so a laptop needs only rustup,
   # moon and Docker.
   bins:
