@@ -4,7 +4,7 @@
 
 """Unit tests for Wikimedia POTD backend utility functions."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 import freezegun
@@ -272,12 +272,12 @@ def test_parse_discovered_languages_returns_empty_when_no_pages() -> None:
     [
         # first and last curated dates
         ("2026-09-11", "2025-01-04"),
-        ("2027-01-12", "2023-08-18"),
+        ("2028-01-12", "2019-09-05"),
         # no curated picture is approved for 2026-12-24 yet
         ("2026-12-24", "2026-12-24"),
         # dates before the curated window and after it exhausts
         ("2026-09-10", "2026-09-10"),
-        ("2027-01-13", "2027-01-13"),
+        ("2028-01-13", "2028-01-13"),
     ],
     ids=["first-curated", "last-curated", "uncurated-gap", "before-window", "after-window"],
 )
@@ -294,3 +294,11 @@ def test_curated_potd_date_mapping_keys_are_sorted_dates() -> None:
     for fx_date, wikimedia_date in CURATED_POTD_DATE_MAPPING.items():
         assert date.fromisoformat(fx_date)
         assert date.fromisoformat(wikimedia_date)
+
+
+def test_curated_potd_date_mapping_has_no_gaps() -> None:
+    """Every day between the first and last curated dates has a curated picture."""
+    days = [date.fromisoformat(fx_date) for fx_date in CURATED_POTD_DATE_MAPPING]
+
+    expected = [days[0] + timedelta(days=offset) for offset in range(len(days))]
+    assert days == expected
