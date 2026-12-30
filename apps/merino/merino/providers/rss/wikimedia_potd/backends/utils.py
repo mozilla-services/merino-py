@@ -22,8 +22,10 @@ POTD_DESCRIPTION_LANG_RE = re.compile(r"\(([\w-]+)\)$")
 POTD_IMAGE_EXTENSIONS = frozenset({"jpg", "jpeg", "png", "webp"})
 
 
-def parse_potd(data: dict) -> PictureOfTheDay:
+def parse_potd(data: dict, day: date | None = None) -> PictureOfTheDay:
     """Parse the Wikimedia Featured API response into a PictureOfTheDay.
+
+    `day` is the date the picture is served for and defaults to today (UTC).
 
     Returns:
         A PictureOfTheDay instance. Raises WikimediaPotdError if required data is missing.
@@ -38,7 +40,7 @@ def parse_potd(data: dict) -> PictureOfTheDay:
     if not thumbnail_url or not high_res_url:
         raise WikimediaPotdError("Wikimedia potd missing image source url(s)")
 
-    today = datetime.now(timezone.utc)
+    day = day or datetime.now(timezone.utc).date()
     description = image.get("description", {})
     # this field gets mapped to "author"
     artist = image.get("artist", {}).get("text", "")
@@ -46,8 +48,8 @@ def parse_potd(data: dict) -> PictureOfTheDay:
     file_page = image.get("file_page")
 
     return PictureOfTheDay(
-        title=f"Wikimedia Commons Picture of the Day for {today:%B} {today.day}",
-        published_date=today.strftime("%Y-%m-%d"),
+        title=f"Wikimedia Commons Picture of the Day for {day:%B} {day.day}",
+        published_date=day.isoformat(),
         thumbnail_image_url=HttpUrl(thumbnail_url),
         high_res_image_url=HttpUrl(high_res_url),
         description=description.get("text", ""),

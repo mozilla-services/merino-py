@@ -139,6 +139,16 @@ async def test_upload_picture_of_the_day_delegates_to_backend(
     backend_mock.upload_picture_of_the_day.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_bulk_upload_curated_pictures_delegates_to_backend(
+    provider: WikimediaPictureOfTheDayProvider, backend_mock
+) -> None:
+    """Test that bulk_upload_curated_pictures returns the backend's failed dates."""
+    backend_mock.bulk_upload_curated_pictures.return_value = ["2027-01-14"]
+
+    assert await provider.bulk_upload_curated_pictures() == ["2027-01-14"]
+
+
 @freezegun.freeze_time("2026-06-07")
 @pytest.mark.asyncio
 async def test_get_picture_of_the_day_returns_fetched_potd_when_backend_fetch_is_not_stale(

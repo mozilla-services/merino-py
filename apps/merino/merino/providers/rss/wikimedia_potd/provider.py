@@ -128,6 +128,13 @@ class WikimediaPictureOfTheDayProvider(BaseRssProvider):
         """Execute the upload flow. This method is called by the job cli command only."""
         return await self.backend.upload_picture_of_the_day()
 
+    async def bulk_upload_curated_pictures(self) -> list[str]:
+        """Upload every upcoming curated picture. Called by the job cli command only.
+
+        Returns the dates that failed to upload.
+        """
+        return await self.backend.bulk_upload_curated_pictures()
+
     async def shutdown(self) -> None:
         """Shut down the provider."""
         await self.backend.shutdown()

@@ -62,8 +62,16 @@ class WikimediaPictureOfTheDayBackend(Protocol):
         """
         ...
 
+    async def bulk_upload_curated_pictures(self) -> list[str]:  # pragma: no cover
+        """Upload the picture for every curated date from today (UTC) onwards.
+
+        Returns:
+            The dates (YYYY-MM-DD) that failed to upload. Empty when every day succeeded.
+        """
+        ...
+
     async def download_and_upload_potd_images(
-        self, potd: PictureOfTheDay
+        self, potd: PictureOfTheDay, day: date | None = None
     ) -> tuple[HttpUrl, HttpUrl]:  # pragma: no cover
         """Download and upload potd thumbnail and high resolution images.
 
@@ -75,8 +83,10 @@ class WikimediaPictureOfTheDayBackend(Protocol):
         """
         ...
 
-    async def fetch_picture_of_the_day(self, lang: str) -> dict:  # pragma: no cover
-        """Fetch the Wikimedia Featured API picture of the day for today in `lang`.
+    async def fetch_picture_of_the_day(
+        self, lang: str, day: date | None = None
+    ) -> dict:  # pragma: no cover
+        """Fetch the Wikimedia Featured API picture for `day` (defaults to today) in `lang`.
 
         Returns:
             The parsed JSON response as a dict. Raises WikimediaPotdError on failure.
@@ -101,8 +111,10 @@ class WikimediaPictureOfTheDayBackend(Protocol):
         """
         ...
 
-    def upload_potd_image(self, image: Image, is_thumbnail: bool) -> str:  # pragma: no cover
-        """Upload an image to the bucket.
+    def upload_potd_image(
+        self, image: Image, is_thumbnail: bool, day: date | None = None
+    ) -> str:  # pragma: no cover
+        """Upload an image to the bucket under `day` (defaults to today).
 
         Returns:
             Public gcs bucket cdn url (str) of the uploaded image.
@@ -110,8 +122,10 @@ class WikimediaPictureOfTheDayBackend(Protocol):
         """
         ...
 
-    def upload_potd_manifest(self, potd: PictureOfTheDay) -> None:  # pragma: no cover
-        """Build and upload a PictureOfTheDay object to the gcs bucket.
+    def upload_potd_manifest(
+        self, potd: PictureOfTheDay, day: date | None = None
+    ) -> None:  # pragma: no cover
+        """Build and upload the manifest for `day` (defaults to today) to the gcs bucket.
 
         Raises WikimediaPotdError on failure.
         """
