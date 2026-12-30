@@ -11,8 +11,15 @@ set -euo pipefail
 readonly POSTGRES_IMAGE=postgres:18-alpine
 readonly PASSWORD=embroidery
 
-container=$(docker run --detach --rm --publish 127.0.0.1::5432 \
-    --env POSTGRES_PASSWORD="$PASSWORD" "$POSTGRES_IMAGE")
+# Another process can take the random host port before Docker binds it; a new run gets a new port.
+for attempt in $(seq 5); do
+    container=$(docker run --detach --rm --publish 127.0.0.1:0:5432 \
+        --env POSTGRES_PASSWORD="$PASSWORD" "$POSTGRES_IMAGE") && break
+    if [ "$attempt" -eq 5 ]; then
+        exit 1
+    fi
+    sleep 1
+done
 trap 'docker stop "$container" > /dev/null' EXIT
 
 # The image's entrypoint first runs a temporary server on the Unix socket only; a TCP `pg_isready`
