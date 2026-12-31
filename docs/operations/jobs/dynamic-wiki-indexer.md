@@ -16,13 +16,14 @@ please see the [wikipedia blocklist runbook][wiki_blocklist_runbook].
 
 ## Commands
 
-The job is made of three `merino-jobs` commands. Each one depends what the previous one produces, so they must run in order:
+The job is made of four `merino-jobs` commands. Each one depends what the previous one produces, so they must run in order:
 
 | Command                                                                  | What it does                                                                                                                                                                                                                     |
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `wikipedia-indexer copy-export --language <lang>`                        | Copies the newest complete CirrusSearch export for `<lang>` from Wikimedia to GCS. See [Where the exports come from](#where-the-exports-come-from).                                                                              |
 | `wikipedia-article-blocklist generate`                                   | Reads the English export from GCS and writes the title and Wikidata QID of every article in a blocked category to `{gcs_storage_bucket}/{destination_prefix}/latest.csv`. It needs the English export from step 1.              |
 | `wikipedia-indexer index --language <lang> --mode <mode>`                | Reads the export and the article blocklist from GCS (english export needed), then builds and publishes the index, uploads the titles it blocked, or both. See [Run modes](#run-modes).                                                                   |
+| `wikipedia-indexer index-search-as-you-type --language <lang>`           | Copies the index that `index` published into an index for prefix searches. See [Search as you type index](#search-as-you-type-index).                                                                                          |
 
 The article blocklist is only built from the English export. Articles are matched by QID rather than title, so the same blocklist applies to every language.
 
@@ -177,6 +178,22 @@ pattern `--follower-sync-timeout`.
 [Elasticsearch in Dependencies](../../dev/dependencies.md#elasticsearch), which also
 covers the 30-day trial license that CCR requires locally.
 
+## Search as you type index
+
+`index-search-as-you-type` builds a second index, in which `title` is a `search_as_you_type` field. It is a test of a replacement for the completion suggester, which keeps its data in JVM heap. No provider queries this index yet.
+
+The command runs in its own Airflow task after `index`, so a failure doesn't affect the suggest index, and a retry doesn't build the suggest index again. It does these steps:
+
+1. Find the index that the suggest alias (`enwiki-v1`) serves.
+2. Create `sayt-enwiki-<date>-v1-<timestamp>`, sorted by weight, without replicas and with the expiring `enwiki_backup_policy`.
+3. Reindex the titles and weights in a background task, and check that no document failed and that both indices have the same number of documents.
+4. Force merge the index to one segment, add a replica on every node, and wait for green health.
+5. Attach the never-delete `enwiki_policy`, move the `sayt-enwiki-v1` alias to the new index, and attach the backup policy to the older `sayt-` indices.
+
+If a step fails before the alias moves, the alias keeps pointing at the previous index and the command deletes the new one. If the reindex didn't finish within `reindex_timeout`, the new index is left for ILM to expire, because the reindex can still be writing to it.
+
+The `sayt-` names don't match the auto-follow patterns, so the index and its alias exist only on the leader cluster (us-west1). The API keys for the job and for Merino need access to `sayt-enwiki-*`, which is set in `webservices-infra`.
+
 ## Configuration
 
 The indexer's settings live under `[default.jobs.wikipedia_indexer]` in
@@ -191,6 +208,10 @@ the indexer reads it. You can override any setting with an environment variable,
 | `export_base_url`                                 | Where `copy-export` reads the exports from.                                                                     |
 | `supported_languages`                             | Languages `copy-export` and `blocklist-only` runs accept. See [Languages and modes](#languages-and-modes).                          |
 | `<lang>_es_alias`                                 | The alias the index for `<lang>` is published under.                                                            |
+| `search_as_you_type_languages`                    | Languages `index-search-as-you-type` accepts.                                                                   |
+| `<lang>_search_as_you_type_es_alias`              | The alias the [search as you type index](#search-as-you-type-index) for `<lang>` is published under.            |
+| `reindex_timeout`                                 | Seconds to wait for the search as you type reindex before failing the run. Defaults to `7200`.                  |
+| `reindex_poll_interval`                           | Seconds between checks on the reindex. Defaults to `15`.                                                        |
 | `index_version`                                   | The index version, filled into `{version}` in the alias.                                                        |
 | `total_docs`                                      | Estimate of the documents in the export. Used for progress reporting and [scoring](#scoring).                   |
 | `blocklist_file_url`                              | The category blocklist the article blocklist job reads.                                                         |
