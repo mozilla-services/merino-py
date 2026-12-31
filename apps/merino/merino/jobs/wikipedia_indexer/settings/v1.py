@@ -32,6 +32,21 @@ def get_suggest_mapping(analyzer_suffix: str) -> dict:
     }
 
 
+def get_search_as_you_type_mapping(analyzer_suffix: str) -> dict:
+    """Return an Elasticsearch mapping that matches title prefixes and sorts by weight."""
+    return {
+        "dynamic": False,
+        "properties": {
+            "title": {
+                "type": "search_as_you_type",
+                "analyzer": f"plain_{analyzer_suffix}",
+                "search_analyzer": f"plain_search_{analyzer_suffix}",
+            },
+            "weight": {"type": "integer"},
+        },
+    }
+
+
 FR_INDEX_SETTINGS: dict = {
     "refresh_interval": "-1",
     "number_of_shards": "1",  # <10gb
@@ -472,3 +487,18 @@ def get_suggest_settings(
         return LANGUAGE_SETTINGS_BUILDERS[language_code][index_type]
     except KeyError:
         raise ValueError(f"No analyzer settings defined for language: {language_code}")
+
+
+def get_search_as_you_type_settings(language_code: str) -> dict:
+    """Return the settings to build a search as you type index for the given language code.
+
+    The index is sorted by weight, so a search can stop at the first matches. It starts
+    without replicas and with the expiring policy, until the build is complete.
+    """
+    return {
+        **get_suggest_settings(language_code, index_type="temp"),
+        "index.auto_expand_replicas": "false",
+        "number_of_replicas": "0",
+        "index.sort.field": "weight",
+        "index.sort.order": "desc",
+    }

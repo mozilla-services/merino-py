@@ -341,6 +341,65 @@ def test_set_index_lifecycle_policy_calls_put_settings(
     )
 
 
+def test_update_index_settings_calls_put_settings(
+    adapter: ElasticSearchAdapter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify that update_index_settings passes the settings through."""
+    client = _mock_client()
+    monkeypatch.setattr(adapter, "get_client", MagicMock(return_value=client))
+
+    adapter.update_index_settings(
+        index="my-index", settings={"index.auto_expand_replicas": "0-all"}
+    )
+
+    client.indices.put_settings.assert_called_once_with(
+        index="my-index", settings={"index.auto_expand_replicas": "0-all"}
+    )
+
+
+def test_count_documents_returns_the_count(
+    adapter: ElasticSearchAdapter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify that count_documents returns the count from the response."""
+    client = _mock_client()
+    client.count.return_value = {"count": 7}
+    monkeypatch.setattr(adapter, "get_client", MagicMock(return_value=client))
+
+    assert adapter.count_documents(index="my-index") == 7
+    client.count.assert_called_once_with(index="my-index")
+
+
+def test_start_reindex_runs_in_the_background(
+    adapter: ElasticSearchAdapter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify that start_reindex returns the task ID without waiting for the copy."""
+    client = _mock_client()
+    client.reindex.return_value = {"task": "node:1"}
+    monkeypatch.setattr(adapter, "get_client", MagicMock(return_value=client))
+
+    task_id = adapter.start_reindex(source={"index": "src"}, dest="dst", script="ctx.op = 'noop'")
+
+    assert task_id == "node:1"
+    client.reindex.assert_called_once_with(
+        source={"index": "src"},
+        dest={"index": "dst"},
+        script={"source": "ctx.op = 'noop'"},
+        wait_for_completion=False,
+    )
+
+
+def test_get_task_returns_the_task_state(
+    adapter: ElasticSearchAdapter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify that get_task returns the body of the response."""
+    client = _mock_client()
+    client.tasks.get.return_value.body = {"completed": True}
+    monkeypatch.setattr(adapter, "get_client", MagicMock(return_value=client))
+
+    assert adapter.get_task(task_id="node:1") == {"completed": True}
+    client.tasks.get.assert_called_once_with(task_id="node:1")
+
+
 def test_forcemerge_calls_indices_forcemerge(
     adapter: ElasticSearchAdapter, monkeypatch: pytest.MonkeyPatch
 ) -> None:

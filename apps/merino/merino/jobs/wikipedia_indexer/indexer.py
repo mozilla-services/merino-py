@@ -7,6 +7,12 @@ from itertools import islice
 from typing import Any, Mapping
 
 from merino.jobs.wikipedia_indexer.filemanager import FileManager, Snapshot
+from merino.jobs.wikipedia_indexer.publish import (
+    ACTIVE_ILM_POLICY,
+    BACKUP_ILM_POLICY,
+    apply_backup_lifecycle_policies,
+    flip_alias,
+)
 from merino.jobs.wikipedia_indexer.settings import get_settings_for_version
 from merino.jobs.wikipedia_indexer.settings.v1 import (
     get_suggest_mapping,
@@ -21,13 +27,6 @@ logger = logging.getLogger(__name__)
 
 # Page type the export uses for a redirect, e.g. "Paris, France" pointing at "Paris".
 REDIRECT_PAGE_TYPE = "redirect"
-
-# ILM policies are provisioned per language by terraform in webservices-infra
-# (merino/tf/modules/elasticsearch). The active policy never deletes, so the index
-# serving the alias survives however long it takes to build a replacement; the
-# backup policy expires superseded indices after 7 days.
-ACTIVE_ILM_POLICY = "{language}wiki_policy"
-BACKUP_ILM_POLICY = "{language}wiki_backup_policy"
 
 # Matches every index this job has built for a language and index version,
 # e.g. `enwiki-20240101-v1-1700000000`.
@@ -423,24 +422,12 @@ class Indexer:
         carry the backup policy are skipped so a rerun is a no-op for them.
         """
         language = self.file_manager.language
-        policy = BACKUP_ILM_POLICY.format(language=language)
-        pattern = INDEX_PATTERN.format(language=language, version=self.index_version)
-
-        active = set(self.elasticsearch.get_indices_for_alias(alias=alias))
-        current = self.elasticsearch.get_index_lifecycle_policies(index=pattern)
-
-        for index, current_policy in current.items():
-            if index in active or current_policy == policy:
-                continue
-            self.elasticsearch.set_index_lifecycle_policy(index=index, policy=policy)
-            logger.info(
-                "Applied backup lifecycle policy",
-                extra={
-                    "index": index,
-                    "policy": policy,
-                    "previous_policy": current_policy,
-                },
-            )
+        apply_backup_lifecycle_policies(
+            self.elasticsearch,
+            alias=alias,
+            pattern=INDEX_PATTERN.format(language=language, version=self.index_version),
+            policy=BACKUP_ILM_POLICY.format(language=language),
+        )
 
     def _wait_for_followers(self, index_name: str, cloned_at: float | None = None) -> None:
         """Block until every CCR follower of `index_name` has replicated all of it.
@@ -569,18 +556,5 @@ class Indexer:
     def _flip_alias_to_latest(self, current_index: str, alias: str) -> str:
         """Point `alias` at `current_index` only, and return the resolved alias."""
         alias = alias.format(version=self.index_version)
-
-        # fetch previous index using alias so we know what to delete
-        actions: list[dict[str, Any]] = [{"add": {"index": current_index, "alias": alias}}]
-
-        if self.elasticsearch.alias_exists(alias=alias):
-            indices = self.elasticsearch.get_indices_for_alias(alias=alias)
-            for idx in indices:
-                logger.info(
-                    "adding index to be removed from alias",
-                    extra={"index": idx, "alias": alias},
-                )
-                actions.append({"remove": {"index": idx, "alias": alias}})
-
-        self.elasticsearch.update_aliases(actions=actions)
+        flip_alias(self.elasticsearch, index=current_index, alias=alias)
         return alias

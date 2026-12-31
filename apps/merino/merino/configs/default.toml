@@ -1908,6 +1908,14 @@ it_es_alias = "itwiki-{version}"
 # Elasticsearch polish alias value for indexing job.
 pl_es_alias = "plwiki-{version}"
 
+en_search_as_you_type_es_alias = "sayt-enwiki-{version}"
+
+search_as_you_type_languages = ["en"]
+
+reindex_timeout = 7200
+
+reindex_poll_interval = 15
+
 # MERINO_JOBS__WIKIPEDIA_INDEXER__SUPPORTED_LANGUAGES
 # Wikipedia languages the indexer job accepts. Independent of `suggest_supported_languages`,
 # which controls the languages the Wikipedia suggest provider serves.

@@ -8,7 +8,12 @@ import logging
 
 import pytest
 
-from merino.jobs.wikipedia_indexer import RunMode, copy_export, index
+from merino.jobs.wikipedia_indexer import (
+    RunMode,
+    copy_export,
+    index,
+    index_search_as_you_type,
+)
 
 MODULE = "merino.jobs.wikipedia_indexer"
 
@@ -23,6 +28,7 @@ def fixture_collaborators(mocker):
         "adapter": mocker.patch(f"{MODULE}.ElasticSearchAdapter"),
         "file_manager": file_manager,
         "indexer": mocker.patch(f"{MODULE}.Indexer"),
+        "search_as_you_type_indexer": mocker.patch(f"{MODULE}.SearchAsYouTypeIndexer"),
         "load_article_blocklist": mocker.patch(
             f"{MODULE}.load_article_blocklist", return_value={"Q1"}
         ),
@@ -294,6 +300,45 @@ def test_index_blocklist_only_accepts_a_language_without_index_support(collabora
     collaborators["file_manager"].assert_called_once_with("bucket/prefix", "a-project", "", "es")
     indexer.collect_blocked_titles.assert_called_once_with(100)
     indexer.index_from_export.assert_not_called()
+
+
+def _index_search_as_you_type(language="en"):
+    """Invoke the search as you type command with every option supplied explicitly."""
+    return index_search_as_you_type(
+        language=language,
+        elasticsearch_url="http://es:9200",
+        elasticsearch_api_key="key",
+        elasticsearch_request_timeout=60,
+        elasticsearch_create_index_timeout=120,
+        reindex_timeout=600,
+        reindex_poll_interval=5,
+        index_version="v1",
+    )
+
+
+def test_index_search_as_you_type_copies_the_published_index(collaborators):
+    """Verify the command reads the suggest alias and publishes under its own alias."""
+    _index_search_as_you_type()
+
+    indexer = collaborators["search_as_you_type_indexer"]
+    indexer.assert_called_once_with(
+        collaborators["adapter"].return_value,
+        "en",
+        "v1",
+        reindex_timeout=600,
+        reindex_poll_interval=5,
+    )
+    indexer.return_value.index_from_alias.assert_called_once_with(
+        source_alias="enwiki-{version}", alias="sayt-enwiki-{version}"
+    )
+
+
+def test_index_search_as_you_type_rejects_other_languages(collaborators):
+    """Verify only the configured languages can be built."""
+    with pytest.raises(ValueError, match="'fr' has no search as you type index"):
+        _index_search_as_you_type(language="fr")
+
+    collaborators["adapter"].assert_not_called()
 
 
 def test_copy_export_copies_the_latest_dump(collaborators):

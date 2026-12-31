@@ -10,6 +10,7 @@ import typer
 from merino.configs import settings as config
 from merino.jobs.wikipedia_indexer.filemanager import FileManager
 from merino.jobs.wikipedia_indexer.indexer import Indexer
+from merino.jobs.wikipedia_indexer.search_as_you_type import SearchAsYouTypeIndexer
 from merino.jobs.wikipedia_indexer.utils import (
     BLOCKED_TITLES_DIR,
     load_article_blocklist,
@@ -30,6 +31,8 @@ article_blocklist_settings = config.jobs.wikipedia_article_blocklist
 
 # Languages the `index` command can build an index for, in the `index-only` and `both` modes.
 INDEXABLE_LANGUAGES: frozenset[str] = frozenset(config.suggest_supported_languages)
+
+SEARCH_AS_YOU_TYPE_LANGUAGES: frozenset[str] = frozenset(job_settings.search_as_you_type_languages)
 
 
 # Shared options
@@ -190,6 +193,42 @@ def index(
             "Uploaded blocked titles",
             extra={"blob": blob_name, "blocked_titles": len(indexer.blocked_titles)},
         )
+
+
+@indexer_cmd.command()
+def index_search_as_you_type(
+    language: Annotated[str, typer.Option(help="Language to index, default to en.")] = "en",
+    elasticsearch_url: str = job_settings.es_url,
+    elasticsearch_api_key: str = job_settings.es_api_key,
+    elasticsearch_request_timeout: float = job_settings.es_request_timeout,
+    elasticsearch_create_index_timeout: float = job_settings.es_create_index_timeout,
+    reindex_timeout: float = job_settings.reindex_timeout,
+    reindex_poll_interval: float = job_settings.reindex_poll_interval,
+    index_version: str = version_option,
+):
+    """Build a search as you type index from the index that `index` published last"""
+    if language not in SEARCH_AS_YOU_TYPE_LANGUAGES:
+        raise ValueError(
+            f"Language '{language}' has no search as you type index. Supported languages: "
+            f"{', '.join(sorted(SEARCH_AS_YOU_TYPE_LANGUAGES))}."
+        )
+
+    elasticsearch = ElasticSearchAdapter(
+        url=elasticsearch_url,
+        api_key=elasticsearch_api_key,
+        request_timeout=elasticsearch_request_timeout,
+        create_index_timeout=elasticsearch_create_index_timeout,
+    )
+    SearchAsYouTypeIndexer(
+        elasticsearch,
+        language,
+        index_version,
+        reindex_timeout=reindex_timeout,
+        reindex_poll_interval=reindex_poll_interval,
+    ).index_from_alias(
+        source_alias=job_settings[f"{language}_es_alias"],
+        alias=job_settings[f"{language}_search_as_you_type_es_alias"],
+    )
 
 
 @indexer_cmd.command()

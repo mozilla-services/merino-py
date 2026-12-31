@@ -243,6 +243,29 @@ class ElasticSearchAdapter:
                 "active shard copies before timing out"
             )
 
+    def count_documents(self, *, index: str) -> int:
+        """Return the number of searchable documents in an index."""
+        return int(self.get_client().count(index=index)["count"])
+
+    def start_reindex(self, *, source: dict[str, Any], dest: str, script: str) -> str:
+        """Start copying documents into `dest` in the background and return the task ID.
+
+        `source` selects the index and fields to copy, and `script` changes each document.
+        The copy continues in Elasticsearch until it completes, even if the caller stops.
+        """
+        res = self.get_client().reindex(
+            source=source,
+            dest={"index": dest},
+            script={"source": script},
+            wait_for_completion=False,
+        )
+        return str(res["task"])
+
+    def get_task(self, *, task_id: str) -> dict[str, Any]:
+        """Return the state of a background task, and its result once it is completed."""
+        task: dict[str, Any] = self.get_client().tasks.get(task_id=task_id).body
+        return task
+
     def get_shard_stats(self, *, index: str) -> dict[str, list[dict[str, Any]]]:
         """Return shard-level stats for `index`, keyed by shard number.
 
@@ -289,6 +312,10 @@ class ElasticSearchAdapter:
             index=index,
             settings={"index.lifecycle.name": policy},
         )
+
+    def update_index_settings(self, *, index: str, settings: dict[str, Any]) -> None:
+        """Change settings of an existing index."""
+        self.get_client().indices.put_settings(index=index, settings=settings)
 
     def update_aliases(self, *, actions: list[dict[str, Any]]) -> None:
         """Apply alias update actions atomically."""
